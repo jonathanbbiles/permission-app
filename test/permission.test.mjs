@@ -705,10 +705,10 @@ ok("iPad two-column layout no longer positions a .bigcard row",
 ok("the tiles still occupy the iPad's left column", /#v-home \.modes\s*\{grid-column:1/.test(html));
 
 section("32) v1.8.0 — made for iPad and the iPhone Duo");
-ok("version is 1.11.0 everywhere it must agree",
-   /APP_VERSION = "1\.11\.0"/.test(html) && />v1\.11\.0</.test(html) &&
-   /CFBundleShortVersionString 1\.11\.0/.test(cm) && /expected 1\.11\.0/.test(cm) &&
-   /"version": "1\.11\.0"/.test(pkgRaw));
+ok("version is 1.11.1 everywhere it must agree",
+   /APP_VERSION = "1\.11\.1"/.test(html) && />v1\.11\.1</.test(html) &&
+   /CFBundleShortVersionString 1\.11\.1/.test(cm) && /expected 1\.11\.1/.test(cm) &&
+   /"version": "1\.11\.1"/.test(pkgRaw));
 ok("build sets TARGETED_DEVICE_FAMILY \"1,2\" and reads it back",
    /TARGETED_DEVICE_FAMILY = "1,2";/.test(cm) && /is not \\"1,2\\" everywhere/.test(cm));
 ok("build sets UIDeviceFamily [1,2] and asserts it",
@@ -1092,7 +1092,7 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
      !/<(div|span|a)\b[^>]*(onclick|role="button"|tabindex)/.test(sndView) && (sndView.match(/<button\b/g) || []).length === 11 && (sndView.match(/<input\b/g) || []).length === 1);
 
   /* ---- the build ---- */
-  ok("version is 1.11.0 in the build's read-back", /expected 1\.11\.0/.test(cm));
+  ok("the build's read-back names the current version", /expected 1\.11\.1/.test(cm));
   ok("the build declares the audio background mode, so the sound survives the lock screen",
      /Delete :UIBackgroundModes/.test(cm) && /Add :UIBackgroundModes array/.test(cm) && /Add :UIBackgroundModes:0 string audio/.test(cm));
   ok("and it is the only background mode", (cm.match(/Add :UIBackgroundModes:\d+ string/g) || []).length === 1);
@@ -1102,6 +1102,100 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
      fs.existsSync(path.join(ROOT, "release-notes/1.11.0.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.11.0.txt")) &&
      /background/i.test(fs.readFileSync(path.join(ROOT, "store/review-notes-1.11.0.txt"), "utf8")) &&
      /Sounds/.test(fs.readFileSync(path.join(ROOT, "store/review-notes-1.11.0.txt"), "utf8")));
+}
+
+section("38) v1.11.1 — on the phone, Sounds play through the app's own native player");
+{
+  const sStart = html.indexOf("     SOUNDS (1.11.0)\n     Rain, ocean");
+  const sndCode = stripComments(html.slice(sStart, html.indexOf("     SETTINGS SHEET\n     =====", sStart)));
+  const swiftPath = path.join(ROOT, "native/permission-sounds/ios/Sources/PermissionSoundsPlugin/PermissionSoundsPlugin.swift");
+  const swiftRaw = fs.existsSync(swiftPath) ? fs.readFileSync(swiftPath, "utf8") : "";
+  const swift = swiftRaw.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const stored = {};
+  const S = new Function("lsGet", "capNative", "window",
+    sliceTo(html, "  var SND_SR=22050", "  /* ---- what is loaded:") + "\n" +
+    sliceTo(html, "  function sndSeam(src, n, f){", "  function sndB64(ab){") +
+    "\n; return {SND_SR,SND_LEN,SND_FADE,SND,SND_RMS,sndMake,sndWav,sndSeam};"
+  )((k, d) => (stored[k] == null ? d : stored[k]), () => false, {});
+  const sr = S.SND_SR, n = 20 * sr, f = S.SND_FADE * sr;
+
+  /* ---- the loop the phone is given ---- */
+  const ramp = new Float32Array(n + f); for (let i = 0; i < ramp.length; i++) ramp[i] = i;
+  const seam = S.sndSeam(ramp, n, f);
+  ok("the loop is as long as asked, and untouched after its first six seconds", seam.length === n && seam[f] === f && seam[n - 1] === n - 1);
+  ok("its first sample is the one that would have followed its last, so it joins itself", seam[0] === n && Math.abs(seam[1] - (n + 1)) < 2);
+  ok("the fold is equal power, like the turns between the two web players", (() => {
+    let worst = 0;
+    for (let j = 0; j < f; j += 101) {
+      const one = new Float32Array(n + f); one[j] = 1; const two = new Float32Array(n + f); two[n + j] = 1;
+      const a = S.sndSeam(one, n, f)[j], b = S.sndSeam(two, n, f)[j]; worst = Math.max(worst, Math.abs(a * a + b * b - 1));
+    }
+    return worst < 1e-6; })());
+  for (const x of S.SND) {
+    const src = S.sndMake(x.id, n + f, sr), lp = S.sndSeam(src, n, f);
+    const rms = (a, z) => { let q = 0; for (let i = a; i < z; i++) q += lp[i] * lp[i]; return Math.sqrt(q / (z - a)); };
+    let mean = 0; for (let i = 1; i < n; i++) mean += Math.abs(lp[i] - lp[i - 1]); mean /= n;
+    ok(`${x.id}: the step from the loop's end back to its start is an ordinary one, and the join is as loud as the rest`,
+       Math.abs(lp[0] - lp[n - 1]) < 12 * mean + 0.02 && Math.abs(20 * Math.log10(rms(0, f) / rms(f, n))) < (x.id === "ocean" ? 6 : 2),
+       `join ${Math.abs(lp[0] - lp[n - 1])} mean ${mean} head ${rms(0, f)} rest ${rms(f, n)}`);
+  }
+  ok("the loop goes to the phone unfaded (the phone fades it in and out itself)",
+     /sndB64\(sndWav\(sndSeam\(sndMake\(id, n\+f, SND_SR\), n, f\), n, SND_SR, 0, 0, false\)\)/.test(sndCode));
+  const flat = new DataView(S.sndWav(new Float32Array(sr).fill(0.5), sr, sr, 0, 0, false));
+  ok("a piece with no fades really has none", Math.abs(flat.getInt16(44, true) / 32767 - 0.5) < 0.001 && Math.abs(flat.getInt16(44 + (sr - 1) * 2, true) / 32767 - 0.5) < 0.001);
+
+  /* ---- the page hands over, and stays out of the way ---- */
+  ok("the phone's player is used whenever the app has it, and only then",
+     /function sndNat\(\)\{\s*try\{ var p=capNative\(\) && window\.Capacitor\.Plugins && window\.Capacitor\.Plugins\.PermissionSounds;/.test(sndCode) &&
+     /function sndStart\(id, endsAt\)\{\s*var nat=sndNat\(\); if\(nat\) return sndNatStart\(nat, id, endsAt\);/.test(sndCode));
+  const natStart = sliceTo(sndCode, "  function sndNatStart(n, id, endsAt){", "  function sndNatEnd(r){");
+  ok("a native start never touches the page's own players or the lock-screen session",
+     !!natStart && !/sndSet\(|sndGo\(|sndSession\(|new Audio/.test(natStart) && /n\.start\(\{id:id, v:SND_NATV, endsAt:r\.endsAt\}\)/.test(natStart));
+  ok("a missing loop is made and handed over once, then asked for again",
+     /var data=sndNatData\(id\); if\(!data\) return res;\s*return Promise\.resolve\(n\.store\(\{id:id, v:SND_NATV, data:data\}\)\)\.then\(function\(\)\{ return sndRun===r \? go\(\) : null; \}\);/.test(natStart));
+  ok("Stop pressed while it was starting still stops the phone", /else if\(!sndRun\)\{ try\{ n\.stop\(\); \}catch\(e\)\{\} \}/.test(natStart));
+  const tick38 = sliceTo(sndCode, "  function sndTick(){", "  function sndEnded(i){");
+  ok("the page's turn-taking is skipped entirely for a native run", /var r=sndRun; if\(!r\) return;\s*if\(r\.nat\)\{ sndNatTick\(r\); return; \}/.test(tick38));
+  const natTick = sliceTo(sndCode, "  function sndNatTick(r){", "  function sndStart(id, endsAt){");
+  ok("the page never ends a native sound early: it only clears up once the time is past",
+     !!natTick && /if\(r\.held \? left<=0 : left<=-2\)\{ sndStop\(true\); return; \}/.test(natTick) && (natTick.match(/sndStop\(/g) || []).length === 1);
+  ok("every way of stopping reaches the phone", /if\(was && was\.nat\)\{ var nat=sndNat\(\); if\(nat\)\{ try\{ var q=nat\.stop\(\);/.test(sndCode));
+  ok("a new length is sent to the phone as a new end time", /if\(r\.nat\) sndNatEnd\(r\);/.test(sndCode) && /n\.setEnd\(\{endsAt:r\.endsAt\}\)/.test(sndCode));
+  ok("the page listens for the phone's state, and picks up a sound already playing when it loads",
+     /nat\.addListener\("state", function\(s\)\{ sndNatState\(s, false\); \}\)/.test(sndCode) && /sndNatSync\(true\);/.test(sndCode) &&
+     /else if\(!r && adopt && s\.endsAt>Date\.now\(\)\)/.test(sndCode));
+  ok("the web sound is not built for nothing on the phone", /sndWarmT=null; if\(sndNat\(\)\) return;/.test(sndCode));
+
+  /* ---- the player itself ---- */
+  ok("the plugin exists, with its own Package.swift (cap sync silently drops a plugin without one)",
+     swiftRaw.length > 2000 && fs.existsSync(path.join(ROOT, "native/permission-sounds/Package.swift")) &&
+     /"permission-sounds": "file:native\/permission-sounds"/.test(pkgRaw) &&
+     /"capacitor": \{\s*"ios": \{ "src": "ios" \}/.test(fs.readFileSync(path.join(ROOT, "native/permission-sounds/package.json"), "utf8")));
+  ok("it is the plugin the page asks for, with exactly the five calls the page makes",
+     /@objc\(PermissionSoundsPlugin\)/.test(swift) && /public let jsName = "PermissionSounds"/.test(swift) &&
+     [...swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)].map((m) => m[1]).join(",") === "store,start,stop,setEnd,status" &&
+     ["store", "start", "stop", "setEnd", "status"].every((m) => new RegExp("@objc func " + m + "\\(_ call: CAPPluginCall\\)").test(swift)));
+  ok("one player loops by itself: there is no turn to miss", /numberOfLoops = -1/.test(swift) && (swift.match(/AVAudioPlayer\(contentsOf:/g) || []).length === 1);
+  ok("the end time is kept natively: it fades over the last twenty seconds and stops with nobody asking",
+     /private static let fadeOut: Double = 20/.test(swift) && /if left <= 0 \{ finish\(\); return \}/.test(swift) &&
+     /p\.setVolume\(0, fadeDuration: max\(0\.2, left\)\)/.test(swift) && /RunLoop\.main\.add\(t, forMode: \.common\)/.test(swift));
+  ok("it comes back after an interruption for as long as there is time left, and after the audio services restart",
+     /AVAudioSession\.interruptionNotification/.test(swift) && /== \.ended \{[\s\S]{0,200}?resume\(\)/.test(swift) &&
+     /mediaServicesWereResetNotification/.test(swift) && /if beat == 1 \|\| beat % 5 == 0 \{ resume\(\) \}/.test(swift));
+  ok("it plays with the ring switch off, and mixes rather than taking over other audio",
+     /setCategory\(\.playback, mode: \.default, options: \[\.mixWithOthers\]\)/.test(swift));
+  ok("the session is handed back as it was found when the sound stops", /setCategory\(c, mode: savedMode, options: savedOptions\)/.test(swift));
+  ok("it only plays: nothing in it records, and nothing in it reaches the network",
+     !/AVAudioRecorder|AVAudioEngine|installTap|AVCaptureSession|requestRecordPermission|playAndRecord|URLSession|http/.test(swift));
+  ok("its files are its own loops in the caches folder, with names the page cannot steer elsewhere",
+     /\.cachesDirectory/.test(swift) && /abcdefghijklmnopqrstuvwxyz0123456789/.test(swift) && !/documentDirectory/.test(swift));
+
+  /* ---- the build ---- */
+  ok("the build type-checks the player and refuses to ship without it in the IPA",
+     /native\/permission-sounds\/typecheck\/run\.sh \|\| \{/.test(cm) && /grep -q "PermissionSounds" "\$SPM" \|\| \{/.test(cm) &&
+     fs.existsSync(path.join(ROOT, "native/permission-sounds/typecheck/run.sh")) && fs.existsSync(path.join(ROOT, "native/permission-sounds/typecheck/CapacitorStubs.swift")));
+  ok("the notes for 1.11.1 exist", fs.existsSync(path.join(ROOT, "release-notes/1.11.1.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.11.1.txt")) &&
+     /background/i.test(fs.readFileSync(path.join(ROOT, "store/review-notes-1.11.1.txt"), "utf8")));
 }
 
 /* ============================================================ */

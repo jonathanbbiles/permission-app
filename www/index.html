@@ -1448,7 +1448,7 @@
     </div>
     <div class="go"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></div>
   </div>
-  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.11.0</span></div>
+  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.11.1</span></div>
 </div>
 
 <!-- TOAST -->
@@ -1458,7 +1458,7 @@
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
-  var APP_VERSION = "1.11.0";
+  var APP_VERSION = "1.11.1";
 
   /* ============================================================
      BRAND LOGO (inline SVG used for header + lock + icon)
@@ -4011,6 +4011,16 @@
      out and it would go quiet: it can never play all night by accident.
      The last piece is cut to end on the minute, with a slower fade.
 
+     On the phone (1.11.1) none of that turn-taking happens. 1.11.0 went
+     quiet in the night: every turn was started by this page, and the page
+     is not something iOS promises to keep running behind a locked screen
+     for hours. So the installed app hands ONE seamless loop to its own
+     native player (native/permission-sounds: an AVAudioPlayer that loops,
+     a native end time, a native fade, and a restart after a call). This
+     page only makes the sound, asks for it, and shows what is happening.
+     The two-player path below is what a browser gets, and what the gates
+     drive.
+
      What stops it: Stop, the timer, starting a recording (so the microphone
      never hears it) and Erase everything. Leaving this screen, locking the
      app and locking the phone do not. If something outside the app pauses
@@ -4182,10 +4192,88 @@
   function sndGo(el){ try{ var p=el.play(); if(p && p.catch) p.catch(function(){}); return p; }catch(e){ return null; } }
   function sndHalt(){ for(var i=0;i<2;i++){ if(sndEls[i]){ try{ sndEls[i].pause(); }catch(e){} } } }
 
+  /* ---- on the phone: the native player (1.11.1) ---- */
+  /* SND_NATV names the loop file the phone keeps. Change it whenever the
+     generators or the loop change, so an old file is never played as new. */
+  var SND_NATV="1";
+  function sndNat(){
+    try{ var p=capNative() && window.Capacitor.Plugins && window.Capacitor.Plugins.PermissionSounds;
+      return (p && typeof p.start==="function" && typeof p.stop==="function") ? p : null; }catch(e){ return null; }
+  }
+  /* One loop that joins itself: the six seconds that would have come AFTER
+     the loop are folded into its first six, with the same equal-power fades
+     the two players use between turns. The last sample then runs straight
+     into the first, and a single looping player has no seam to hear. */
+  function sndSeam(src, n, f){
+    var out=new Float32Array(n), H=Math.PI/2, i, t;
+    for(i=0;i<n;i++) out[i]=src[i];
+    for(i=0;i<f;i++){ t=H*i/f; out[i]=src[i]*Math.sin(t)+src[n+i]*Math.cos(t); }
+    return out;
+  }
+  function sndB64(ab){ var u=new Uint8Array(ab), s="", i, CH=0x8000; for(i=0;i<u.length;i+=CH) s+=String.fromCharCode.apply(null, u.subarray(i, i+CH)); return btoa(s); }
+  function sndNatData(id){
+    try{ var n=SND_LEN*SND_SR, f=SND_FADE*SND_SR; return sndB64(sndWav(sndSeam(sndMake(id, n+f, SND_SR), n, f), n, SND_SR, 0, 0, false)); }catch(e){ return ""; }
+  }
+  /* Ask the phone to play `id` until `endsAt`. The first time a sound is
+     chosen the phone does not have its loop yet: it says so, the loop is
+     made and handed over, and it is asked again. */
+  function sndNatStart(n, id, endsAt){
+    sndHalt(); sndNote="";
+    var r={id:id, endsAt:endsAt, from:Date.now(), cur:0, last:false, held:false, nat:true, up:false, n:0};
+    sndRun=r;
+    if(!sndTimer) sndTimer=setInterval(sndTick, 500);
+    sndPaint();
+    var go=function(){ return Promise.resolve(n.start({id:id, v:SND_NATV, endsAt:r.endsAt})); },
+        fail=function(){ if(sndRun===r){ sndStop(false); toast("Couldn’t start the sound"); } };
+    go().then(function(res){
+      if((res && res.ok) || sndRun!==r) return res;
+      var data=sndNatData(id); if(!data) return res;
+      return Promise.resolve(n.store({id:id, v:SND_NATV, data:data})).then(function(){ return sndRun===r ? go() : null; });
+    }).then(function(res){
+      if(sndRun===r){ if(res && res.ok){ r.up=true; sndPaint(); } else fail(); }
+      else if(!sndRun){ try{ n.stop(); }catch(e){} }       /* Stop was pressed while it was starting */
+    }, fail);
+    return true;
+  }
+  /* The end time moved while it plays. */
+  function sndNatEnd(r){
+    var n=sndNat(); if(!n) return;
+    Promise.resolve(n.setEnd({endsAt:r.endsAt})).then(function(res){ if(sndRun===r && r.up && !(res && res.ok)) sndNatStart(n, r.id, r.endsAt); }, function(){});
+  }
+  /* What the phone says is happening. `adopt`: the page was reloaded while a
+     sound was playing, so pick it up instead of showing "Play" over it. */
+  function sndNatState(s, adopt){
+    var r=sndRun; if(!s) return;
+    if(s.playing){
+      if(r && r.nat){ var h=!!s.held; if(h!==r.held){ r.held=h; sndPaint(); } }
+      else if(!r && adopt && s.endsAt>Date.now()){
+        sndRun={id:sndDef(s.id).id, endsAt:s.endsAt, from:s.from||Date.now(), cur:0, last:false, held:!!s.held, nat:true, up:true, n:0};
+        if(!sndTimer) sndTimer=setInterval(sndTick, 500);
+        sndPaint();
+      }
+      return;
+    }
+    if(r && r.nat && r.up) sndStop(!!s.done || Date.now()>=r.endsAt-1500);
+  }
+  function sndNatSync(adopt){
+    var n=sndNat(); if(!n || typeof n.status!=="function") return;
+    try{ Promise.resolve(n.status()).then(function(s){ sndNatState(s, adopt); }, function(){}); }catch(e){}
+  }
+  /* The phone keeps the time and ends the sound itself; this only keeps the
+     screen honest, and clears up if the phone never reported the end. */
+  function sndNatTick(r){
+    var left=(r.endsAt-Date.now())/1000;
+    if(r.held ? left<=0 : left<=-2){ sndStop(true); return; }
+    r.n++;
+    if(r.up && r.n%10===0 && document.visibilityState!=="hidden") sndNatSync(false);
+    sndPaint();
+  }
+
   /* Start `id`, to end at `endsAt`. This must run inside a tap: starting both
      players here is what lets each start again later on its own, behind a
      locked screen. */
   function sndStart(id, endsAt){
+    var nat=sndNat(); if(nat) return sndNatStart(nat, id, endsAt);
     sndHalt(); sndNote="";
     var url=sndLoad(id);
     if(!url){ sndStop(false); toast("That sound couldn’t be made here"); return false; }
@@ -4221,6 +4309,7 @@
      current player says: paused, and not at its end. */
   function sndTick(){
     var r=sndRun; if(!r) return;
+    if(r.nat){ sndNatTick(r); return; }
     var el=sndEl(r.cur), left=(r.endsAt-Date.now())/1000;
     if(el.ended){ sndEnded(r.cur); return; }
     var held=!!el.paused;
@@ -4238,6 +4327,7 @@
     var was=sndRun; sndRun=null;
     if(sndTimer){ clearInterval(sndTimer); sndTimer=null; }
     sndHalt();
+    if(was && was.nat){ var nat=sndNat(); if(nat){ try{ var q=nat.stop(); if(q && q.catch) q.catch(function(){}); }catch(e){} } }
     if(was){ sndNote=done?"Finished. Rest well.":""; sndSession(); }
     sndPaint();
   }
@@ -4248,7 +4338,7 @@
     try{
       var ms=navigator.mediaSession, r=sndRun; if(!ms) return;
       var set=function(k,f){ try{ ms.setActionHandler(k,f); }catch(e){} };
-      if(!r){ ms.metadata=null; set("play",null); set("pause",null); set("stop",null); return; }
+      if(!r || r.nat){ ms.metadata=null; set("play",null); set("pause",null); set("stop",null); return; }
       if(window.MediaMetadata) ms.metadata=new MediaMetadata({title:sndDef(r.id).nm, artist:"Permission"});
       set("play",sndResume); set("pause",sndPauseAll); set("stop",function(){ sndStop(false); });
       sndPosition();
@@ -4257,7 +4347,7 @@
   /* The lock screen shows how far through the whole timer it is, not through one 90-second piece. */
   function sndPosition(){
     try{
-      var ms=navigator.mediaSession, r=sndRun; if(!ms || !r || !ms.setPositionState) return;
+      var ms=navigator.mediaSession, r=sndRun; if(!ms || !r || r.nat || !ms.setPositionState) return;
       var total=(r.endsAt-r.from)/1000, at=(Date.now()-r.from)/1000;
       if(total>0) ms.setPositionState({duration:total, playbackRate:1, position:Math.max(0, Math.min(total, at))});
     }catch(e){}
@@ -4294,6 +4384,7 @@
     if(r && !live){
       r.from=Date.now(); r.endsAt=r.from+m*60000;
       if(r.last && !r.held){ sndStart(r.id, r.endsAt); return; }      /* it was already fading towards the old end */
+      if(r.nat) sndNatEnd(r);
       sndPosition();
     }
     sndPaint();
@@ -4308,7 +4399,7 @@
      answers at once. If Play comes first, it is made inside that tap. */
   function sndWarm(){
     if(sndWarmT) clearTimeout(sndWarmT);
-    sndWarmT=setTimeout(function(){ sndWarmT=null; if(!sndRun && $("v-sounds").classList.contains("active")) sndLoad(sndPick()); }, 450);
+    sndWarmT=setTimeout(function(){ sndWarmT=null; if(sndNat()) return; if(!sndRun && $("v-sounds").classList.contains("active")) sndLoad(sndPick()); }, 450);
   }
   function sndToggle(){
     var r=sndRun; haptic(10);
@@ -4337,7 +4428,11 @@
     $("sLess").addEventListener("click", function(){ haptic(6); sndSetMin(sndMinutes()-5, false); });
     $("sMore").addEventListener("click", function(){ haptic(6); sndSetMin(sndMinutes()+5, false); });
     $("sQuick").querySelectorAll("button").forEach(function(b){ b.addEventListener("click", function(){ haptic(6); sndSetMin(parseInt(b.dataset.min,10), false); }); });
-    document.addEventListener("visibilitychange", function(){ if(sndRun) sndTick(); });
+    document.addEventListener("visibilitychange", function(){ if(sndRun) sndTick(); if(document.visibilityState==="visible") sndNatSync(!sndRun); });
+    /* On the phone: hear about a call pausing it or the timer ending it, and
+       pick up a sound that was already playing when this page loaded. */
+    var nat=sndNat();
+    if(nat){ try{ var l=nat.addListener("state", function(s){ sndNatState(s, false); }); if(l && l.catch) l.catch(function(){}); }catch(e){} sndNatSync(true); }
   }
 
   /* ============================================================
