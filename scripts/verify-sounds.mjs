@@ -163,6 +163,33 @@ function fakeClock(start) {
   };
 }
 
+/* The installed app: a stand-in for the phone's own player (native/permission-sounds), with the
+   same five calls and the same "state" event. Like the real one it keeps the end time itself,
+   ends the sound when the time is up, says "missing" until a loop has been stored, and can be
+   interrupted (a call) and resumed from outside the page. */
+function fakePhone(o) {
+  o = o || {};
+  const N = (window.__nat = { calls: [], files: {}, run: null, listeners: [], failStart: false, silent: false, deaf: false });
+  const snap = (done) => ({ playing: !!N.run, held: !!(N.run && N.run.held), id: N.run ? N.run.id : "", endsAt: N.run ? N.run.endsAt : 0, from: N.run ? N.run.from : 0, done: !!done });
+  const say = (done) => { if (N.silent) return; const s = snap(done); N.listeners.forEach((f) => setTimeout(() => f(s), 0)); };
+  const P = {
+    store: (a) => { N.calls.push({ m: "store", id: a.id, v: a.v, t: Date.now() }); N.files[a.id + "-" + a.v] = a.data; return Promise.resolve({ ok: true }); },
+    start: (a) => { N.calls.push({ m: "start", id: a.id, v: a.v, endsAt: a.endsAt, t: Date.now() });
+      if (!N.files[a.id + "-" + a.v]) return Promise.resolve({ ok: false, reason: "missing" });
+      if (N.failStart) return Promise.resolve({ ok: false, reason: "failed" });
+      N.run = { id: a.id, endsAt: a.endsAt, from: Date.now(), held: false }; return Promise.resolve({ ok: true }); },
+    stop: () => { N.calls.push({ m: "stop", t: Date.now() }); N.run = null; return Promise.resolve({ ok: true }); },
+    setEnd: (a) => { N.calls.push({ m: "setEnd", endsAt: a.endsAt, t: Date.now() }); if (!N.run) return Promise.resolve({ ok: false }); N.run.endsAt = a.endsAt; N.run.from = Date.now(); return Promise.resolve({ ok: true }); },
+    status: () => { N.calls.push({ m: "status", t: Date.now() }); return Promise.resolve(snap(false)); },
+    addListener: (ev, f) => { if (ev === "state") N.listeners.push(f); return Promise.resolve({ remove() {} }); },
+  };
+  N.interrupt = () => { if (N.run) { N.run.held = true; say(false); } };
+  N.resume = () => { if (N.run) { N.run.held = false; say(false); } };
+  setInterval(() => { if (!N.deaf && N.run && Date.now() >= N.run.endsAt) { N.run = null; say(true); } }, 1000);
+  if (o.playing) { N.files[o.playing.id + "-1"] = "x"; N.run = { id: o.playing.id, endsAt: Date.now() + o.playing.min * 60000, from: Date.now(), held: false }; }
+  window.Capacitor = { isNativePlatform: () => true, Plugins: { PermissionSounds: P } };
+}
+
 /* The real players, only watched: every Audio the page makes, and every WAV it builds. */
 function watchPlayers() {
   const Real = window.Audio, W = (window.__real = { els: [], urls: [] });
@@ -183,6 +210,7 @@ async function open(hour, opts = {}) {
   let tick;
   if (opts.real) { await page.addInitScript(watchPlayers); tick = realSleep; }
   else { await page.addInitScript(fakeClock, new Date(2026, 10, 24, hour, 5, 0).getTime()); await page.addInitScript(fakePlayers); tick = (ms) => page.evaluate((m) => window.__advance(m), ms); }
+  if (opts.phone) await page.addInitScript(fakePhone, opts.phone === true ? {} : opts.phone);
   await page.goto(URL_, { waitUntil: "load" });
   await page.waitForSelector("#pad button.key");
   const tap4 = async () => { for (let i = 0; i < 4; i++) { await page.click('#pad button.key:has-text("1")'); await tick(80); } };
@@ -580,6 +608,112 @@ console.log("\nThe rest of the app while a sound plays");
 }
 
 /* ==================================================================== layout */
+console.log("\nOn the phone: the native player (1.11.1)");
+{
+  const b = await open(22, { phone: true }); const { page, tick } = b;
+  const nat = () => page.evaluate(() => ({ calls: window.__nat.calls.filter((c) => c.m !== "status"), run: window.__nat.run, files: Object.keys(window.__nat.files) }));
+  const webPlays = async () => (await b.snap()).log.filter((e) => e.ev === "play").length;
+  await b.openSounds();
+  await tick(1200);
+  ok("opening the screen makes nothing and plays nothing", (await nat()).calls.length === 0 && (await webPlays()) === 0 && (await b.snap()).urls.length === 0);
+  const t0 = await now(page);
+  await page.click("#sPlay"); await tick(300);
+  let n = await nat();
+  ok("Play asks the phone, is told the loop is missing, hands it over once, and asks again",
+     n.calls.map((c) => c.m).join(",") === "start,store,start" && n.calls.every((c) => c.id === "rain" && c.v === "1"), JSON.stringify(n.calls));
+  ok("the phone is given the end time: thirty minutes from the tap", Math.abs(n.calls[2].endsAt - (t0 + 30 * 60000)) < 1500 && n.run && n.run.endsAt === n.calls[2].endsAt, JSON.stringify(n.calls[2]));
+  ok("the page's own players stay silent", (await webPlays()) === 0 && (await b.snap()).heard.length === 0);
+  ok("the screen says Stop, and how long is left", (await text(page, "#sPlay")) === "Stop" && /^Rain · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+
+  const w = await page.evaluate(() => {
+    const bin = atob(window.__nat.files["rain-1"]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const v = new DataView(u.buffer), nS = (u.length - 44) / 2, x = (i) => v.getInt16(44 + i * 2, true) / 32767;
+    const rms = (a, z) => { let q = 0; for (let i = a; i < z; i++) q += x(i) * x(i); return Math.sqrt(q / (z - a)); };
+    let step = 0, worst = 0, peak = 0; for (let i = 1; i < nS; i++) { const d = Math.abs(x(i) - x(i - 1)); step += d; if (d > worst) worst = d; const a = Math.abs(x(i)); if (a > peak) peak = a; }
+    return { bytes: u.length, sr: v.getUint32(24, true), ch: v.getUint16(22, true), first: x(0), last: x(nS - 1), join: Math.abs(x(0) - x(nS - 1)), mean: step / nS, worst, peak,
+      head: rms(0, 6 * 22050), mid: rms(30 * 22050, 60 * 22050), tail: rms(nS - 6 * 22050, nS) };
+  });
+  ok("the loop it was handed is a mono 22.05 kHz WAV, exactly 90 seconds", w.bytes === LOOP_BYTES && w.sr === 22050 && w.ch === 1, JSON.stringify(w));
+  ok("it does not start or end in silence: it is made to be looped", Math.abs(w.first) > 0 && w.head > 0.5 * w.mid && w.tail > 0.5 * w.mid, JSON.stringify(w));
+  ok("its end runs into its start: the step across the join is an ordinary one", w.join <= w.worst && w.join < 12 * w.mean + 0.02, JSON.stringify(w));
+  ok("the join is as loud as the rest, within 2 dB, and nothing clips", Math.abs(20 * Math.log10(w.head / w.mid)) < 2 && w.peak <= 1, JSON.stringify(w));
+
+  await tick(10 * 60000);
+  ok("ten minutes on, nothing more was asked of the phone and nothing was started by the page",
+     (await nat()).calls.length === 3 && (await webPlays()) === 0 && /^Rain · 20 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+
+  await page.evaluate(() => window.__nat.interrupt()); await tick(600);
+  ok("a call: the screen says Paused and offers to carry on", (await text(page, "#sPlay")) === "Carry on" && /^Paused · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  ok("and the page does not stop the phone's player, so it can come back by itself", (await nat()).calls.length === 3 && !!(await nat()).run);
+  await page.evaluate(() => window.__nat.resume()); await tick(600);
+  ok("the call ends: playing again, and the screen follows", (await text(page, "#sPlay")) === "Stop" && /^Rain · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
+
+  const t1 = await now(page);
+  await page.click("#sMore"); await tick(300);
+  n = await nat();
+  ok("a new length is sent to the phone as a new end time, without restarting the sound",
+     n.calls.length === 4 && n.calls[3].m === "setEnd" && Math.abs(n.calls[3].endsAt - (t1 + 35 * 60000)) < 1500, JSON.stringify(n.calls.slice(3)));
+
+  await page.click('#sList .s-opt[data-snd="ocean"]'); await tick(300);
+  n = await nat();
+  ok("another sound: its loop is handed over and it plays to the same end time",
+     n.calls.slice(4).map((c) => c.m + ":" + c.id).join(",") === "start:ocean,store:ocean,start:ocean" && n.calls[6].endsAt === n.calls[3].endsAt && n.run.id === "ocean", JSON.stringify(n.calls.slice(4)));
+
+  await page.click("#sPlay"); await tick(300);
+  n = await nat();
+  ok("Stop stops the phone's player", n.calls[n.calls.length - 1].m === "stop" && !n.run && (await text(page, "#sPlay")) === "Play" && (await text(page, "#sNow")) === "");
+  await page.click("#sPlay"); await tick(300);
+  n = await nat();
+  ok("Play again: the phone already has the loop, so it just starts", n.calls.slice(-1)[0].m === "start" && n.calls.filter((c) => c.m === "store").length === 2 && !!n.run);
+
+  await page.click("#sBack"); await tick(700);
+  ok("Home says what is playing", /^Ocean · 35 minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
+  await b.openSounds();
+  const end = (await nat()).run.endsAt, before = (await nat()).calls.length;
+  await runTo(page, tick, end + 1600);
+  n = await nat();
+  ok("when the time is up the phone ends it by itself (the page only confirms the stop)",
+     !n.run && n.calls.slice(before).every((c) => c.m === "stop") && n.calls.slice(before).length <= 1 && /Rain, waves, soft noise/.test(await text(page, "#soundsSub")), JSON.stringify(n.calls.slice(before)));
+  ok("Finished. Rest well.", (await text(page, "#sNow")) === "Finished. Rest well." && (await text(page, "#sPlay")) === "Play", await text(page, "#sNow"));
+  ok("through all of it the page's own players never made a sound", (await webPlays()) === 0 && (await b.snap()).segs.length === 0);
+  clean(b, "native player"); await b.ctx.close();
+}
+{
+  /* the phone never says it ended (the page was asleep when it did) */
+  const b = await open(22, { phone: true }); const { page, tick } = b;
+  await b.openSounds(); await page.click('#sQuick button[data-min="10"]').catch(() => {}); await tick(200);
+  await page.click("#sPlay"); await tick(300);
+  await page.evaluate(() => { window.__nat.silent = true; window.__nat.deaf = true; });
+  const end = await page.evaluate(() => window.__nat.run.endsAt);
+  await runTo(page, tick, end + 2600);
+  const st = await page.evaluate(() => ({ last: window.__nat.calls.filter((c) => c.m !== "status").slice(-1)[0].m, run: !!window.__nat.run }));
+  ok("if the phone never reports the end, the page clears up after itself and makes sure it is stopped",
+     st.last === "stop" && !st.run && (await text(page, "#sPlay")) === "Play" && (await text(page, "#sNow")) === "Finished. Rest well.", JSON.stringify(st));
+  /* a start that fails */
+  await page.evaluate(() => { window.__nat.silent = false; window.__nat.deaf = false; window.__nat.failStart = true; });
+  await page.click("#sPlay"); await tick(300);
+  ok("a start the phone refuses leaves Play, and says so", (await text(page, "#sPlay")) === "Play" && /Couldn’t start the sound/.test(await text(page, "#toastMsg")), await text(page, "#toastMsg"));
+  /* Stop pressed while the loop is still being handed over */
+  await page.evaluate(() => { window.__nat.failStart = false; });
+  await page.click('#sList .s-opt[data-snd="white"]'); await tick(100);
+  await page.evaluate(() => { const P = window.Capacitor.Plugins.PermissionSounds, real = P.store; P.store = (a) => new Promise((res) => setTimeout(() => real(a).then(res), 2000)); });
+  await page.click("#sPlay"); await tick(200);
+  await page.click("#sPlay"); await tick(3000);
+  const z = await page.evaluate(() => ({ run: !!window.__nat.run, calls: window.__nat.calls.filter((c) => c.m !== "status").slice(-3).map((c) => c.m) }));
+  ok("Stop during the hand-over wins: nothing is left playing", !z.run && (await text(page, "#sPlay")) === "Play", JSON.stringify(z));
+  clean(b, "native player, awkward cases"); await b.ctx.close();
+}
+{
+  /* the page loads while the phone is already playing (iOS restarted the page in the night) */
+  const b = await open(22, { phone: { playing: { id: "brown", min: 45 } } }); const { page, tick } = b;
+  ok("a sound already playing when the page loads is picked up, not played over", /^Brown noise · 4[45] minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
+  await b.openSounds();
+  ok("and its screen offers Stop", (await text(page, "#sPlay")) === "Stop" && /^Brown noise · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  await page.click("#sPlay"); await tick(300);
+  ok("which stops it", await page.evaluate(() => !window.__nat.run));
+  clean(b, "native player, picked up"); await b.ctx.close();
+}
+
 console.log("\nLayout");
 for (const [w, hgt, name] of [[320, 568, "small phone"], [390, 844, "phone"], [844, 390, "phone sideways"], [820, 1180, "iPad upright"], [1180, 820, "iPad sideways"]]) {
   const b = await open(22, { size: { width: w, height: hgt } }); const { page, tick } = b;

@@ -1,0 +1,11 @@
+What is new in 1.11.1
+
+A fix for Sounds (added in 1.11.0). A sound set for several hours could stop before the time the user chose. The four sounds (rain, ocean, brown noise, white noise) are now played by a native AVAudioPlayer that loops one generated file and ends at the chosen time, instead of by the web view. To see it: unlock the app, tap "Sounds", tap "Play", lock the phone. It carries on until the time runs out, then fades and stops by itself. "Stop" in the app ends it.
+
+Background audio (UIBackgroundModes: audio) is unchanged in purpose: it is used only while a sound the user started on that screen is playing, until the time the user chose runs out. The app plays nothing in the background otherwise, and it never records in the background. The player's audio session mixes with other audio, so it does not interrupt other apps and shows no lock-screen controls.
+
+The sounds are still generated on the device by the app's own code. No audio file is bundled with the app, nothing is downloaded or streamed, and no third-party audio is used. The generated loop is kept in the app's caches folder.
+
+Starting a voice or video recording stops a sound that is playing, so it is not picked up by the microphone.
+
+Unchanged: Morning and Evening routines, optional daily reminders (local notifications scheduled on the device, off by default), no account and no sign-in. The app makes no network connections; everything stays on the device. The passcode is created by the user on first launch.

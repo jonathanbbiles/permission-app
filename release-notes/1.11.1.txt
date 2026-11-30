@@ -1,0 +1,9 @@
+Sounds now play all the way to the time you set.
+
+In the last version a sound set for the night could go quiet before its time was up. Rain, ocean, brown noise and white noise are now played by the app's own player, which keeps the time itself, carries on after a call or an alarm, and fades out when your time is up.
+
+The sounds themselves have not changed, and they are still made right on your phone.
+
+One thing is different: the lock screen no longer shows a pause button for a sound. Open Permission and press Stop.
+
+Everything still stays on your device.

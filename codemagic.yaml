@@ -67,6 +67,52 @@ workflows:
             echo "BLOCKED: PermissionSpeechPlugin.swift does not type-check.";
             exit 1;
           }
+      - name: Type-check the Sounds player before xcodebuild ever sees it
+        script: |
+          # Same harness, same reason. The plugin was written in a container
+          # with no Swift compiler; this is the first thing that reads it as
+          # Swift, and it takes seconds.
+          chmod +x native/permission-sounds/typecheck/run.sh
+          native/permission-sounds/typecheck/run.sh || {
+            echo "BLOCKED: PermissionSoundsPlugin.swift does not type-check.";
+            exit 1;
+          }
+      - name: Verify the Sounds player is IN the build, and that it only plays
+        script: |
+          # 1.11.1 — Sounds play through native/permission-sounds. If cap sync
+          # dropped it, the page would quietly fall back to its two web players:
+          # the 1.11.0 behaviour that stopped in the night, with nothing to say
+          # so. Only the generated manifest proves it is in the IPA.
+          SPM=ios/App/CapApp-SPM/Package.swift
+          [ -f "$SPM" ] || { echo "BLOCKED: $SPM not found — cap add/sync did not run?"; exit 1; }
+          grep -q "PermissionSounds" "$SPM" || {
+            echo "BLOCKED: PermissionSounds is NOT in $SPM — Sounds would fall back to the web players and stop in the night.";
+            exit 1;
+          }
+          SND=native/permission-sounds/ios/Sources/PermissionSoundsPlugin/PermissionSoundsPlugin.swift
+          [ -f native/permission-sounds/Package.swift ] || { echo "BLOCKED: the Sounds plugin has no Package.swift"; exit 1; }
+          [ -f "$SND" ] || { echo "BLOCKED: $SND missing"; exit 1; }
+          grep -q "numberOfLoops = -1" "$SND" || { echo "BLOCKED: the native player no longer loops by itself"; exit 1; }
+          grep -q "interruptionNotification" "$SND" || { echo "BLOCKED: the native player no longer comes back after a call"; exit 1; }
+          grep -q "Plugins.PermissionSounds" www/index.html || { echo "BLOCKED: www/index.html never calls the Sounds player"; exit 1; }
+          # It plays; it never records, and it stays off the network.
+          for S in AVAudioRecorder AVAudioEngine installTap AVCaptureSession requestRecordPermission playAndRecord URLSession; do
+            if grep -v '^[[:space:]]*//' "$SND" | grep -q "$S"; then
+              echo "BLOCKED: the Sounds player must only play ($S found in its code)."; exit 1
+            fi
+          done
+          # Being in the SPM manifest gets it compiled; being in the class list
+          # is what makes the bridge load it. The speech plugin is the control:
+          # if IT is listed and the Sounds player is not, the page would never
+          # find the player and would fall back without a word.
+          CFG=ios/App/App/capacitor.config.json
+          if [ -f "$CFG" ] && grep -q "PermissionSpeechPlugin" "$CFG"; then
+            grep -q "PermissionSoundsPlugin" "$CFG" || { echo "BLOCKED: PermissionSoundsPlugin is not in packageClassList ($CFG) — the bridge would not load it."; exit 1; }
+            echo "OK — PermissionSoundsPlugin is in the bridge's class list."
+          else
+            echo "NOTE: $CFG has no class list to check (format changed?) — the SPM check above stands alone."
+          fi
+          echo "OK — the native Sounds player is present, loops by itself, and only plays."
       - name: Verify transcription is IN, live dictation is OUT, and list what compiled
         script: |
           # ---------------------------------------------------------------
@@ -439,6 +485,9 @@ workflows:
           # sequence keeps rising across the change.)
           NEXT="$(date -u +%Y%m%d%H%M)"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" ios/App/App/Info.plist
+          # 1.11.1 — Sounds are played by the app's own native player
+          # (native/permission-sounds), not by the web page: 1.11.0 went quiet
+          # in the night, before the timer was up.
           # 1.11.0 — Sounds: rain, ocean, brown and white noise on a timer,
           # with the audio background mode (set and read back above).
           # 1.8.0 — made for iPad and the iPhone Duo: Universal build, all four
@@ -452,7 +501,7 @@ workflows:
           # Earlier versions are separate records in App Store Connect and are
           # NOT touched by this build: this lane publishes to TestFlight only
           # (see the review-submit toggle at the bottom, deliberately off).
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.11.0" ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.11.0" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.11.1" ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.11.1" ios/App/App/Info.plist
 
           # Read BOTH values back out of the plist. An unexpanded variable or a
           # silent PlistBuddy no-op would otherwise ship a colliding build that
@@ -464,7 +513,7 @@ workflows:
             [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
             *) echo "BLOCKED: CFBundleVersion '$GOT_B' is not a 12-digit stamp."; exit 1;;
           esac
-          [ "$GOT_V" = "1.11.0" ] || { echo "BLOCKED: version string is '$GOT_V', expected 1.11.0"; exit 1; }
+          [ "$GOT_V" = "1.11.1" ] || { echo "BLOCKED: version string is '$GOT_V', expected 1.11.1"; exit 1; }
       - name: Set up code signing — apply the stored profile + the ONE shared cert (no mint, no revoke)
         script: |
           security find-identity -v -p codesigning || true
