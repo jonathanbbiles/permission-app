@@ -1,0 +1,5 @@
+What is new in 1.12.0
+
+A layout update, mostly for iPad. The writing screens now use the whole screen: the text box on Write, the transcript on Record, and Morning's affirmations, notes and handwriting page grow to the bottom of the screen, and shrink to stay above the on-screen keyboard while it is open. Morning and Sounds use the full width, and the four Sounds rows are larger on iPad. To see it on an iPad: unlock the app, tap "Write" — the box reaches the Save button at the bottom of the screen.
+
+Nothing else changed. Sounds still play only while the user has started one, until the time they chose (UIBackgroundModes: audio, as in 1.11.x). No account and no sign-in; the app makes no network connections and everything stays on the device. The passcode is created by the user on first launch.

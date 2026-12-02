@@ -19,11 +19,16 @@
        least 240pt tall, it does not scroll, and a stroke really lands as ink;
      - Notebook: Page PNG + Export PDF on screen without scrolling;
      - from 600pt wide the content uses the width (no phone column), and in
-       landscape from 760pt the Home screen really is two columns.
+       landscape from 760pt the Home screen really is two columns;
+     - 1.12.0: Write, Record, Morning's Affirm and Write steps (typed and by
+       hand) and Sounds FILL the screen — the last control ends within 48pt
+       of the bottom edge, the box that grew never pushes the page into
+       scrolling, and from 600pt wide the view uses all the room it has.
 
    Sizes (CSS pt):  390x844 iPhone · 466x678 iPhone Duo closed ·
      669x951 / 951x669 Duo open · 820x1180 / 1180x820 iPad Air 11" ·
-     1024x1366 / 1366x1024 iPad Pro 13" · 844x390 iPhone sideways.
+     1024x1366 / 1366x1024 iPad Pro 13" · 744x1133 iPad mini (Jonathan's) ·
+     844x390 iPhone sideways.
    ========================================================================== */
 
 import { chromium } from "playwright";
@@ -37,7 +42,7 @@ const WWW = path.join(ROOT, "www");
 const SHOTS = process.argv[2] ? path.resolve(process.argv[2]) : null;
 
 const SIZES = [
-  [390, 844], [466, 678], [669, 951], [951, 669],
+  [390, 844], [466, 678], [669, 951], [951, 669], [744, 1133],
   [820, 1180], [1180, 820], [1024, 1366], [1366, 1024], [844, 390],
 ];
 
@@ -116,6 +121,42 @@ async function checkScreen(page, tag, name, lastSel) {
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
+/* 1.12.0 — the screen is filled: the last control sits on the bottom edge
+   (not above a band of empty screen), nothing scrolls, and from 600pt wide
+   the view spans the width. `growSel` is what should have grown. */
+async function checkFill(page, tag, name, lastSel, growSel) {
+  await sleep(500);
+  const r = await page.evaluate(([sel, gsel]) => {
+    const vh = innerHeight, vw = innerWidth;
+    const els = [...document.querySelectorAll(sel)].filter((e) => e.offsetParent !== null);
+    const el = els[els.length - 1];
+    const v = document.querySelector(".view.active").getBoundingClientRect();
+    const bs = getComputedStyle(document.body);
+    const room = document.body.clientWidth - parseFloat(bs.paddingLeft) - parseFloat(bs.paddingRight);
+    const g = gsel ? document.querySelector(gsel) : null;
+    // What the grown element would be on its own: its CSS floor, or (for a
+    // list that only gets a min-height) its natural height.
+    let grow = 0, floor = 0;
+    if (g) {
+      grow = g.getBoundingClientRect().height;
+      if (g.dataset.fill === "min") { const keep = g.style.minHeight; g.style.minHeight = ""; floor = g.getBoundingClientRect().height; g.style.minHeight = keep; }
+      else floor = g.tagName === "CANVAS" ? 260 : parseFloat(getComputedStyle(g).minHeight) || 0;
+    }
+    return { vh, vw, bottom: el ? Math.round(el.getBoundingClientRect().bottom) : -1,
+      scrolls: document.documentElement.scrollHeight > vh + 1, viewW: Math.round(v.width), room: Math.round(room),
+      grow: Math.round(grow), floor: Math.round(floor) };
+  }, [lastSel, growSel]);
+  const grew = r.grow > r.floor + 2;
+  // Too short: a band of empty screen under the last control.
+  if (r.bottom < r.vh - 48) fail(`${tag} ${name}: stops ${r.vh - r.bottom}pt above the bottom of the screen (last control ends at ${r.bottom} of ${r.vh})`);
+  // Too tall: it grew past its floor AND pushed the page into scrolling. (A
+  // screen whose content is simply longer than a short phone scrolls with the
+  // box at its floor, as it always has.)
+  if (grew && r.scrolls) fail(`${tag} ${name}: grew to ${r.grow}pt and pushed the page past the screen`);
+  if (r.vw >= 600 && r.viewW < r.room - 2) fail(`${tag} ${name}: a ${r.viewW}pt column in ${r.room}pt of room`);
+  console.log(`${"".padEnd(10)} ${name.padEnd(18)} ends ${r.vh - r.bottom}pt from the bottom${growSel ? `, ${growSel} ${r.grow}pt${grew ? "" : " (floor)"}` : ""}`);
+}
+
 const exe = process.env.CHROMIUM_PATH || (fs.existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -128,6 +169,15 @@ for (const [w, h] of SIZES) {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(m.text()); });
   page.on("response", (r) => { if (r.status() >= 400 && !/favicon/.test(r.url())) errors.push(`${r.status()} ${r.url()}`); });
+  // A stand-in for the on-screen keyboard: in the app the webview keeps its
+  // size and only visualViewport shrinks, which headless Chromium never does.
+  await page.addInitScript(() => {
+    const L = {}; window.__kb = 0;
+    const vv = { get height() { return innerHeight - window.__kb; }, get width() { return innerWidth; }, offsetTop: 0, offsetLeft: 0, scale: 1,
+      addEventListener(t, f) { (L[t] = L[t] || []).push(f); }, removeEventListener() {} };
+    Object.defineProperty(window, "visualViewport", { configurable: true, get: () => vv });
+    window.__setKb = (k) => { window.__kb = k; (L.resize || []).forEach((f) => f()); };
+  });
   // A fixed morning: the Home card is Morning (it becomes Evening at 7pm), whatever time CI runs.
   await page.clock.setFixedTime(new Date(2026, 10, 21, 7, 5, 0));
   await page.goto(URL, { waitUntil: "load" });
@@ -152,6 +202,15 @@ for (const [w, h] of SIZES) {
   await checkScreen(page, tag, "9-morning", "#mCreditLink");
   await page.click("#mBegin"); await sleep(450);
   await checkScreen(page, tag, "9b-morning-run", "#mNext");
+  for (let i = 0; i < 8 && !(await page.locator("#mAffirm").isVisible()); i++) { await page.click("#mNext"); await sleep(300); }
+  await checkFill(page, tag, "morning affirm", "#mNext", "#mAffirm");
+  await checkScreen(page, tag, "9c-morning-affirm", "#mNext");
+  for (let i = 0; i < 8 && !(await page.locator("#mWrite").isVisible()); i++) { await page.click("#mNext"); await sleep(300); }
+  await checkFill(page, tag, "morning write", "#mNext", "#mWrite");
+  await checkScreen(page, tag, "9d-morning-write", "#mNext");
+  await page.click('#mWriteMode [data-wmode="draw"]'); await sleep(400);
+  await checkFill(page, tag, "morning by hand", "#mNext", "#mPadCanvas");
+  await page.click('#mWriteMode [data-wmode="type"]'); await sleep(200);
   const hdr = await page.evaluate(() => getComputedStyle(document.querySelector("header")).display);
   if (hdr !== "none") fail(`${tag} morning: the brand header is still showing on a sub-screen`);
   await page.click("#mBack"); await sleep(300);
@@ -163,6 +222,7 @@ for (const [w, h] of SIZES) {
   if (sc.l < -0.5 || sc.r > sc.iw + 0.5 || sc.h < 44) fail(`${tag} home: the Sounds card is off screen or too small (${JSON.stringify(sc)})`);
   await page.locator("#cardSounds").scrollIntoViewIfNeeded(); await page.click("#cardSounds"); await sleep(450);
   await checkScreen(page, tag, "10-sounds", "#sPlay");
+  await checkFill(page, tag, "sounds", ".s-note", "#sList");
   await page.click("#sPlay"); await sleep(300);
   await checkScreen(page, tag, "10b-sounds-playing", "#sNow");
   if ((await page.locator("#sPlay").innerText()) !== "Stop") fail(`${tag} sounds: Play did not start a sound`);
@@ -172,11 +232,31 @@ for (const [w, h] of SIZES) {
 
   /* WRITE */
   await page.click('.mode[data-mode="text"]'); await sleep(450);
+  await checkFill(page, tag, "write", "#tSave", "#tArea");
   await checkScreen(page, tag, "2-write", "#tSave");
+  /* 1.12.0 — keyboard up: the box shrinks so Save sits above the keyboard
+     (where there is room for it), never below its floor; keyboard down: it
+     grows back to the bottom of the screen. */
+  {
+    const kbH = Math.round(h * 0.36);
+    const before = await page.evaluate(() => document.getElementById("tArea").getBoundingClientRect().height);
+    await page.evaluate((k) => window.__setKb(k), kbH); await sleep(250);
+    const up = await page.evaluate(() => { const t = document.getElementById("tArea"), s = document.getElementById("tSave");
+      return { h: Math.round(t.getBoundingClientRect().height), floor: parseFloat(getComputedStyle(t).minHeight), save: Math.round(s.getBoundingClientRect().bottom), vh: innerHeight }; });
+    const fits = up.h > up.floor + 2;
+    if (up.h < up.floor - 1) fail(`${tag} write+keyboard: the box went below its floor (${up.h} < ${up.floor})`);
+    if (fits && up.save > up.vh - kbH) fail(`${tag} write+keyboard: Save is under the keyboard (${up.save} > ${up.vh - kbH})`);
+    if (!fits && before > up.floor + 2 && up.h > up.floor + 2) fail(`${tag} write+keyboard: the box did not shrink`);
+    await page.evaluate(() => window.__setKb(0)); await sleep(250);
+    const down = await page.evaluate(() => Math.round(document.getElementById("tArea").getBoundingClientRect().height));
+    if (Math.abs(down - before) > 2) fail(`${tag} write: after the keyboard the box is ${down}pt, was ${Math.round(before)}pt`);
+    console.log(`${"".padEnd(10)} ${"write + keyboard".padEnd(18)} box ${Math.round(before)} -> ${up.h} -> ${down}pt, Save ${fits ? "above the keyboard" : "below (no room; box at its floor)"}`);
+  }
   await page.click('#v-text .btnrow [data-discard]'); await sleep(450);
 
   /* RECORD */
   await page.click('.mode[data-mode="voice"]'); await sleep(500);
+  await checkFill(page, tag, "record", "#vSave", "#vTranscript");
   await checkScreen(page, tag, "3-record", "#vSave");
   await page.click('#v-voice .btnrow [data-discard]'); await sleep(450);
 
