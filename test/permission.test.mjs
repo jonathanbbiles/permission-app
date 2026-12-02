@@ -1232,6 +1232,18 @@ section("39) v1.12.0 — the screens fill the iPad; the page being written on re
   ok("the notes for 1.12.0 exist", fs.existsSync(path.join(ROOT, "release-notes/1.12.0.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.12.0.txt")));
 }
 
+section("40) the build installs the Capacitor it was tested with");
+{
+  /* Capacitor 9.0.0 became npm's "latest" on 2026-11-30 (needs Node 24; the
+     plugins here are 8.x). With "latest" in package.json and no lockfile, the
+     next build after that installed 9 and died in "Add + sync iOS platform"
+     before compiling anything. Pinned to the major every good build used. */
+  const pkg = JSON.parse(pkgRaw), all = Object.assign({}, pkg.dependencies, pkg.devDependencies);
+  const loose = Object.keys(all).filter((k) => /^(@capacitor|@capgo|@capacitor-community|capacitor-)/.test(k) && /^(latest|\*|x|)$/i.test(String(all[k]).trim()));
+  ok("no Capacitor package is installed as \"latest\" (a new major would land unannounced)", loose.length === 0, loose.join(", "));
+  ok("Capacitor core, iOS and CLI are on the same 8.x major", ["@capacitor/core", "@capacitor/ios", "@capacitor/cli"].every((k) => /^\^8\./.test(all[k] || "")));
+}
+
 /* ============================================================ */
 console.log("\n" + "=".repeat(40));
 console.log(`${pass} passed, ${fail} failed`);
