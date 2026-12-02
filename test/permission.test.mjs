@@ -516,8 +516,10 @@ ok("home becomes a two-column grid on iPad", /#v-home\.active\{display:grid/.tes
 ok("grid rows are assigned explicitly (auto-flow can't reshuffle)",
    /#v-home \.greet\s*\{grid-column:1 \/ -1; grid-row:1;\}/.test(html) &&
    /#v-home #homeList\{grid-column:2/.test(html));
-ok("editors keep a reading measure in portrait instead of stretching full width",
-   /#v-text, #v-voice, #v-entry\{max-width:8\d\dpx/.test(html));
+/* 1.12.0 reversed this on purpose: Jonathan asked for the screens to fill the
+   iPad, so the editors use the whole width (the body's own cap still holds). */
+ok("editors use the whole width on a tablet (1.12.0), no 820pt reading measure",
+   /#v-text, #v-voice, #v-entry\{max-width:none;\}/.test(html) && !/#v-text, #v-voice, #v-entry\{max-width:8\d\dpx/.test(html));
 ok("Draw is NOT width-capped on a big screen (more width = more paper)",
    !/#v-draw\{max-width/.test(html) && !/#v-draw, [^{]*\{max-width/.test(html));
 ok("notebook is NOT width-capped on iPad (more width = more paper)",
@@ -705,10 +707,10 @@ ok("iPad two-column layout no longer positions a .bigcard row",
 ok("the tiles still occupy the iPad's left column", /#v-home \.modes\s*\{grid-column:1/.test(html));
 
 section("32) v1.8.0 — made for iPad and the iPhone Duo");
-ok("version is 1.11.1 everywhere it must agree",
-   /APP_VERSION = "1\.11\.1"/.test(html) && />v1\.11\.1</.test(html) &&
-   /CFBundleShortVersionString 1\.11\.1/.test(cm) && /expected 1\.11\.1/.test(cm) &&
-   /"version": "1\.11\.1"/.test(pkgRaw));
+ok("version is 1.12.0 everywhere it must agree",
+   /APP_VERSION = "1\.12\.0"/.test(html) && />v1\.12\.0</.test(html) &&
+   /CFBundleShortVersionString 1\.12\.0/.test(cm) && /expected 1\.12\.0/.test(cm) &&
+   /"version": "1\.12\.0"/.test(pkgRaw));
 ok("build sets TARGETED_DEVICE_FAMILY \"1,2\" and reads it back",
    /TARGETED_DEVICE_FAMILY = "1,2";/.test(cm) && /is not \\"1,2\\" everywhere/.test(cm));
 ok("build sets UIDeviceFamily [1,2] and asserts it",
@@ -1092,7 +1094,7 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
      !/<(div|span|a)\b[^>]*(onclick|role="button"|tabindex)/.test(sndView) && (sndView.match(/<button\b/g) || []).length === 11 && (sndView.match(/<input\b/g) || []).length === 1);
 
   /* ---- the build ---- */
-  ok("the build's read-back names the current version", /expected 1\.11\.1/.test(cm));
+  ok("the build's read-back names the current version", /expected 1\.12\.0/.test(cm));
   ok("the build declares the audio background mode, so the sound survives the lock screen",
      /Delete :UIBackgroundModes/.test(cm) && /Add :UIBackgroundModes array/.test(cm) && /Add :UIBackgroundModes:0 string audio/.test(cm));
   ok("and it is the only background mode", (cm.match(/Add :UIBackgroundModes:\d+ string/g) || []).length === 1);
@@ -1196,6 +1198,38 @@ section("38) v1.11.1 — on the phone, Sounds play through the app's own native 
      fs.existsSync(path.join(ROOT, "native/permission-sounds/typecheck/run.sh")) && fs.existsSync(path.join(ROOT, "native/permission-sounds/typecheck/CapacitorStubs.swift")));
   ok("the notes for 1.11.1 exist", fs.existsSync(path.join(ROOT, "release-notes/1.11.1.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.11.1.txt")) &&
      /background/i.test(fs.readFileSync(path.join(ROOT, "store/review-notes-1.11.1.txt"), "utf8")));
+}
+
+section("39) v1.12.0 — the screens fill the iPad; the page being written on reaches the bottom");
+{
+  const css = html;
+  const code = stripComments(html);
+  for (const id of ["tArea", "vTranscript", "mAffirm", "mNote", "mWrite"])
+    ok(`${id} is marked to grow to the bottom of the screen`, new RegExp('<textarea id="' + id + '"[^>]*data-fill="height"').test(html));
+  ok("the Sounds rows share the spare height on a tablet, with no ceiling",
+     /<div class="s-list" id="sList" data-fill="min" data-fill-from="600"><\/div>/.test(html) && /\.s-list \.s-opt\{flex:1 0 auto;/.test(css));
+  ok("Morning and Sounds are no longer a 620pt column", !/#v-morning\{max-width:620px/.test(css) && !/#v-sounds\{max-width:620px/.test(css));
+  ok("the editors are no longer capped at 820pt on a tablet", !/#v-text, #v-voice, #v-entry\{max-width:820px/.test(css));
+  ok("landscape Write has no fixed height formula or 620pt ceiling left to fight the sizing",
+     !/#v-text textarea\s*\{[^}]*max-height:620px/.test(css) && !/100vh - 330px/.test(css));
+  ok("the target is the keyboard's top while it is up (visualViewport), the screen's bottom otherwise",
+     /function fillTarget\(\)\{[\s\S]{0,400}?if\(ih-vb>80\) return sy\+vb-10;[\s\S]{0,200}?return ih-pb-4;/.test(code));
+  ok("what sits under the box is measured, column by column, not guessed",
+     /function fillBelow\(el, view\)\{[\s\S]{0,900}?b\.right<=r\.left\+1 \|\| b\.left>=r\.right-1/.test(code));
+  ok("a text box never shrinks below its own minimum", /el\.style\.height=Math\.round\(Math\.max\(want, parseFloat\(getComputedStyle\(el\)\.minHeight\)\|\|0\)\)\+"px"/.test(code));
+  ok("it re-measures on every screen, step, record mode, rotation and keyboard change",
+     /\$\("appFoot"\)\.style\.display = \(id==="home"\) \? "" : "none";\s*fitAfterShow\(\);/.test(code) &&
+     /mPaintTime\(\); window\.scrollTo\(0,0\); fitAfterShow\(\);/.test(code) &&
+     /\$\("speakVideoPane"\)\.classList\.toggle\("hidden", mode!=="video"\);\s*fitSoon\(\);/.test(code) &&
+     /visualViewport\.addEventListener\("resize", fitSoon\)/.test(code) && /new ResizeObserver\(fitSoon\)/.test(code));
+  ok("never measured from a backgrounded, zero-size webview", /if\(ih<80 \|\| iw<40\) return;/.test(code));
+  ok("Morning's handwriting page fills the same way, with the old shape as the fallback",
+     /createPad\(\$\("mPadCanvas"\), \{ height:function\(\)\{ return mPadHeight\(\); \} \}\)/.test(code) &&
+     /function mPadHeight\(\)\{[\s\S]{0,300}?Math\.max\(260, Math\.min\(520, w\*0\.62\)\)/.test(code));
+  ok("the layout gate checks the fill, the keyboard, and Jonathan's iPad mini size",
+     (() => { const g = fs.readFileSync(path.join(ROOT, "scripts/check-layout.mjs"), "utf8");
+       return /\[744, 1133\]/.test(g) && /async function checkFill/.test(g) && /window\.__setKb/.test(g); })());
+  ok("the notes for 1.12.0 exist", fs.existsSync(path.join(ROOT, "release-notes/1.12.0.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.12.0.txt")));
 }
 
 /* ============================================================ */

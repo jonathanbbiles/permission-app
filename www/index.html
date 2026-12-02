@@ -465,10 +465,20 @@
        answer become ONE row of four instead of a 2x2 block. */
     #v-home .modes{grid-template-columns:repeat(4,1fr); gap:14px;}
 
-    /* Editors keep a comfortable reading measure (820pt) instead of
-       stretching text and buttons across a 13" screen. Draw and the Notebook
-       are deliberately NOT capped — there, more width is more paper. */
-    #v-text, #v-voice, #v-entry{max-width:820px; margin:0 auto;}
+    /* 1.12.0: no reading-measure cap on a tablet any more. The editors used
+       to stop at 820pt and Morning/Sounds at 620pt, which left a band of
+       empty screen down each side; the page now uses the screen it is on
+       (the body's own 1180pt cap still applies). Sounds: the spare height
+       goes to the four rows, so they become bigger targets instead of
+       leaving the bottom of the screen empty. */
+    #v-text, #v-voice, #v-entry{max-width:none;}
+    .s-list .s-opt{flex:1 0 auto; padding:14px 20px; gap:18px;}
+    /* .s-list in front: the phone's .s-opt rules come later in the file */
+    .s-list .s-opt .ic{width:56px; height:56px; border-radius:16px;}
+    .s-list .s-opt .ic svg{width:26px; height:26px;}
+    .s-list .s-opt .nm{font-size:19px;}
+    .s-list .s-opt .dsc{font-size:15px; margin-top:3px;}
+    .s-list .s-opt .ck{width:30px; height:30px;}
     textarea{min-height:260px; font-size:19px;}
     .btn{font-size:17px; padding:17px 20px;}
     .btn.small{min-height:48px;}
@@ -541,7 +551,7 @@
     #v-text .promptmini {grid-column:1; grid-row:2;}
     #v-text .chip-hint  {grid-column:1; grid-row:3; margin-top:0;}
     #v-text .quickchips {grid-column:1; grid-row:4;}
-    #v-text textarea    {grid-column:2; grid-row:2 / 5; min-height:320px; height:calc(100vh - 330px); max-height:620px;}
+    #v-text textarea    {grid-column:2; grid-row:2 / 5; min-height:320px;}
     #v-text .count      {grid-column:2; grid-row:5;}
     #v-text .btnrow     {grid-column:2; grid-row:6;}
 
@@ -638,7 +648,7 @@
   .morningcard .dsc{display:block; font-size:12px; color:var(--muted); margin-top:2px;}
   .morningcard .chev{color:var(--faint); flex:none; display:flex;}
 
-  #v-morning{max-width:620px; margin-left:auto; margin-right:auto;}
+  #v-morning{margin-left:auto; margin-right:auto;}
   .m-label{font-size:10px; color:var(--accent-deep); text-transform:uppercase; letter-spacing:2px; font-weight:800; margin:4px 2px 8px;}
   .m-steps{display:flex; flex-direction:column; gap:8px; margin-bottom:16px;}
   .m-step{display:flex; align-items:center; gap:12px; width:100%; text-align:left; font-family:inherit; cursor:pointer;
@@ -735,7 +745,7 @@
      you like. The Home card and the rows borrow Morning's; only
      what is new is styled here.
      ============================================================ */
-  #v-sounds{max-width:620px; margin-left:auto; margin-right:auto;}
+  #v-sounds{margin-left:auto; margin-right:auto;}
   /* The four sounds. They look like Morning's practice rows but are their own
      class: here exactly one is chosen, so the other three are not dimmed the
      way a switched-off practice is, and nothing that counts Morning's rows
@@ -1122,14 +1132,14 @@
         <div class="m-time" id="mTime">0:00</div>
       </div>
       <div id="mAffirmWrap" class="hidden">
-        <textarea id="mAffirm" placeholder="I&rsquo;m allowed to want this." aria-label="Your affirmations"></textarea>
+        <textarea id="mAffirm" data-fill="height" placeholder="I&rsquo;m allowed to want this." aria-label="Your affirmations"></textarea>
         <div class="count">Yours to keep, and yours to change. They&rsquo;ll be here tomorrow morning.</div>
         <div class="m-chips-lbl">Tap to add one</div>
         <div class="m-chips" id="mAffirmChips"></div>
         <button class="textlink m-fit" id="mFit" type="button">Make these fit you &rsaquo;</button>
       </div>
       <div id="mNoteWrap" class="hidden">
-        <textarea id="mNote" aria-label="Your answer"></textarea>
+        <textarea id="mNote" data-fill="height" aria-label="Your answer"></textarea>
       </div>
       <div id="mWriteWrap" class="hidden">
         <div class="promptmini"><div class="k">Today&rsquo;s invitation</div><div class="q" id="mInvite"></div></div>
@@ -1137,7 +1147,7 @@
           <button type="button" data-wmode="type">Type</button>
           <button type="button" data-wmode="draw">Write by hand</button>
         </div>
-        <textarea id="mWrite" placeholder="Let it come out messy. No one reads this but you." aria-label="Today&rsquo;s page"></textarea>
+        <textarea id="mWrite" data-fill="height" placeholder="Let it come out messy. No one reads this but you." aria-label="Today&rsquo;s page"></textarea>
         <div id="mPadBox" class="hidden">
           <div class="canvas-wrap" id="mPadWrap"><canvas id="mPadCanvas" class="pad"></canvas></div>
           <div class="m-padbar">
@@ -1181,7 +1191,7 @@
     <div class="q">Pick a sound and how long you want it. It keeps going with the screen dark, and stops on its own.</div>
   </div>
   <div class="m-label">The sound</div>
-  <div class="s-list" id="sList"></div>
+  <div class="s-list" id="sList" data-fill="min" data-fill-from="600"></div>
   <div class="m-label">Play for</div>
   <div class="s-dur">
     <button class="iconbtn" id="sLess" type="button" aria-label="Five minutes less"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
@@ -1224,7 +1234,7 @@
   <div class="promptmini"><div class="k">Reflecting on</div><div class="q" id="tPrompt"></div></div>
   <div class="chip-hint">Tap a word to answer in one touch — or write as much as you like.</div>
   <div class="quickchips" id="tChips"></div>
-  <textarea id="tArea" placeholder="Let it come as it comes. No one will read this but you&hellip;"></textarea>
+  <textarea id="tArea" data-fill="height" placeholder="Let it come as it comes. No one will read this but you&hellip;"></textarea>
   <div class="count" id="tCount">0 words</div>
   <div class="btnrow">
     <button class="btn ghost" data-discard="1">Discard</button>
@@ -1274,7 +1284,7 @@
       <div class="tr-head">
         <div class="tr-lbl" id="trLabel">Transcript</div>
       </div>
-      <textarea id="vTranscript" class="transcript" placeholder="When you tap Done, your words appear here. You can edit them before saving." autocapitalize="sentences"></textarea>
+      <textarea id="vTranscript" class="transcript" data-fill="height" placeholder="When you tap Done, your words appear here. You can edit them before saving." autocapitalize="sentences"></textarea>
       <div class="tr-status" id="trStatus">When you tap Done, your words are turned into text on your phone. Nothing is uploaded.</div>
       <div class="tr-diag hidden" id="trDiag"></div>
     </div>
@@ -1448,7 +1458,7 @@
     </div>
     <div class="go"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></div>
   </div>
-  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.11.1</span></div>
+  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.12.0</span></div>
 </div>
 
 <!-- TOAST -->
@@ -1458,7 +1468,7 @@
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
-  var APP_VERSION = "1.11.1";
+  var APP_VERSION = "1.12.0";
 
   /* ============================================================
      BRAND LOGO (inline SVG used for header + lock + icon)
@@ -2041,6 +2051,7 @@
     if(id!=="notebook") document.body.classList.remove("nb-open");
     if(id!=="draw") document.body.classList.remove("draw-open");
     $("appFoot").style.display = (id==="home") ? "" : "none";
+    fitAfterShow();
   }
   function showApp(){
     applyTheme(); applyAccent();
@@ -2464,6 +2475,7 @@
     });
     $("speakVoicePane").classList.toggle("hidden", mode!=="voice");
     $("speakVideoPane").classList.toggle("hidden", mode!=="video");
+    fitSoon();
     if(mode==="video"){
       // Leaving voice mid-take: END the take rather than abandoning a live
       // recorder. Nothing is discarded — the audio is still there to come back to.
@@ -2987,6 +2999,93 @@
     var vh=window.innerHeight || document.documentElement.clientHeight || 0;
     return wrap.getBoundingClientRect().width>=40 && vh>=80;
   }
+
+  /* ============================================================
+     FILL THE SCREEN (1.12.0)
+     The page being written on grows down to the bottom of the screen, and
+     while the keyboard is up it shrinks to the space above it, so the words
+     and the Save button stay in view. One element per screen carries
+     data-fill; the first VISIBLE one in the active view is sized so that
+     the last thing under it sits on the bottom edge.
+       data-fill="height"  sets its height (the text boxes);
+       data-fill="min"     sets a min-height, for a list that only ever gets
+                           roomier than its content (Sounds);
+       data-fill-max       a ceiling in pt; data-fill-from  only from this
+                           screen width up.
+     Nothing under the box is guessed: whatever follows it in its own
+     column (a word count, a status line, a card's padding, the buttons) is
+     measured, so it holds for any text, language, size or orientation.
+     ============================================================ */
+  /* The y the content should end at: the screen's bottom edge, or the top
+     of the on-screen keyboard while it is up. visualViewport shrinks for
+     the keyboard; the webview itself does not. In page coordinates, so a
+     scrolled page measures the same as an unscrolled one. */
+  function fillTarget(){
+    var ih=window.innerHeight||document.documentElement.clientHeight||0, vv=window.visualViewport, sy=window.scrollY||0;
+    if(vv){
+      var vb=vv.offsetTop+vv.height;
+      if(ih-vb>80) return sy+vb-10;                       // keyboard up
+    }
+    var pb=parseFloat(getComputedStyle(document.body).paddingBottom)||0;
+    return ih-pb-4;
+  }
+  /* The lowest edge (page y) of everything that moves down when `el`
+     grows: el itself, the boxes it sits in, and anything after it that
+     shares its column. In a two-column layout the other column is left out. */
+  function fillBelow(el, view){
+    var sy=window.scrollY||0, r=el.getBoundingClientRect(), B=r.bottom;
+    for(var a=el.parentElement; a && a!==view && a!==document.body; a=a.parentElement){
+      var ar=a.getBoundingClientRect(); if(ar.height) B=Math.max(B, ar.bottom+(parseFloat(getComputedStyle(a).marginBottom)||0));
+    }
+    var all=view.getElementsByTagName("*"), after=false;
+    for(var i=0;i<all.length;i++){
+      var e=all[i];
+      if(e===el){ after=true; continue; }
+      if(!after || e.contains(el)) continue;
+      if(!e.getClientRects().length) continue;
+      var b=e.getBoundingClientRect();
+      if(!b.height || b.right<=r.left+1 || b.left>=r.right-1) continue;
+      if(b.bottom+40<B) continue;
+      B=Math.max(B, b.bottom+(parseFloat(getComputedStyle(e).marginBottom)||0));
+    }
+    return B+sy;
+  }
+  /* How tall `el` should be for the screen to end at its bottom edge. */
+  function fillWant(el, view){ return el.getBoundingClientRect().height + (fillTarget() - fillBelow(el, view)); }
+  function fitScreen(){
+    var view=document.querySelector(".view.active"); if(!view) return;
+    var ih=window.innerHeight||0, iw=window.innerWidth||0;
+    if(ih<80 || iw<40) return;                            // not laid out (backgrounded webview)
+    var list=view.querySelectorAll("[data-fill]"), el=null;
+    for(var i=0;i<list.length;i++){ if(list[i].getClientRects().length){ el=list[i]; break; } }
+    if(el){
+      var mode=el.getAttribute("data-fill"), max=parseFloat(el.getAttribute("data-fill-max"))||1e6,
+          from=parseFloat(el.getAttribute("data-fill-from"))||0;
+      if(iw<from){ el.style.minHeight=""; }
+      else for(var k=0;k<3;k++){
+        var h=el.getBoundingClientRect().height, d=fillTarget()-fillBelow(el, view);
+        if(Math.abs(d)<2) break;
+        var want=Math.min(max, h+d);
+        if(mode==="min") el.style.minHeight=Math.max(0, Math.round(want))+"px";
+        else el.style.height=Math.round(Math.max(want, parseFloat(getComputedStyle(el).minHeight)||0))+"px";
+        if(Math.abs(el.getBoundingClientRect().height-h)<1) break;
+      }
+    }
+    /* Writing by hand inside Morning: the paper fills the same way. */
+    if(view.id==="v-morning" && mPad && mWriteModeNow==="draw" && !$("mPadBox").classList.contains("hidden")){
+      var c=$("mPadCanvas"); if(Math.abs(mPadHeight()-c.getBoundingClientRect().height)>2) mPad.resize(true);
+    }
+  }
+  var fillRaf=0;
+  function fitSoon(){ if(fillRaf) return; fillRaf=requestAnimationFrame(function(){ fillRaf=0; fitScreen(); }); }
+  /* Re-measure whenever something can have moved: a screen opening (and
+     again once its fade-in has settled), a step changing, text under the
+     box changing size, a rotation, the keyboard coming or going. */
+  function fitAfterShow(){ fitSoon(); setTimeout(fitScreen, 400); }
+  if(window.ResizeObserver){ try{ var fillRO=new ResizeObserver(fitSoon); document.querySelectorAll(".view").forEach(function(v){ fillRO.observe(v); }); }catch(e){} }
+  window.addEventListener("resize", fitSoon);
+  window.addEventListener("orientationchange", function(){ setTimeout(fitScreen, 250); });
+  if(window.visualViewport){ visualViewport.addEventListener("resize", fitSoon); visualViewport.addEventListener("scroll", fitSoon); }
 
   /* build a color/tool toolbar into a container, bound to a pad */
   var PALETTE=["#3A0E2E","#111111","#FF2D78","#F4820B","#3FB56B","#2D8CFF","#A05CE6","#8A5A2B"];
@@ -3596,7 +3695,7 @@
     mKind=was;
   }
 
-  function mShow(which){ ["mSetup","mRun","mDone"].forEach(function(id){ $(id).classList.toggle("hidden", id!==which); }); window.scrollTo(0,0); }
+  function mShow(which){ ["mSetup","mRun","mDone"].forEach(function(id){ $(id).classList.toggle("hidden", id!==which); }); window.scrollTo(0,0); fitAfterShow(); }
   function mPaintSetup(){
     var min=mMin(), off=mOff(), t=mTotalMin(), n=mPlan().length;
     $("mMinutes").querySelectorAll("button").forEach(function(b){ var on=parseInt(b.dataset.min,10)===min; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on?"true":"false"); });
@@ -3797,7 +3896,7 @@
       $("mNext").textContent = (i===r.plan.length-1) ? "Finish" : "Next";
     }
     $("mPause").classList.toggle("hidden", !st.timed);
-    mPaintTime(); window.scrollTo(0,0);
+    mPaintTime(); window.scrollTo(0,0); fitAfterShow();
   }
   function mPaintTime(){
     var r=mRun; if(!r) return; var st=r.plan[r.i]; if(!st.timed) return;
@@ -3833,10 +3932,20 @@
     $("mPadBox").classList.toggle("hidden", mWriteModeNow!=="draw");
     if(mWriteModeNow==="draw" && !$("mWriteWrap").classList.contains("hidden")){
       setTimeout(function(){
-        if(!mPad) mPad=createPad($("mPadCanvas"), { height:function(w){ return Math.round(Math.max(260, Math.min(520, w*0.62))); } });
+        if(!mPad) mPad=createPad($("mPadCanvas"), { height:function(){ return mPadHeight(); } });
         mPad.resize(true);
       }, 60);
     }
+    fitAfterShow();
+  }
+  /* The handwriting page fills down to the Next button (1.12.0); the old
+     fixed shape is only the fallback when the screen cannot be measured. */
+  function mPadHeight(){
+    var c=$("mPadCanvas"), w=c.getBoundingClientRect().width;
+    var fall=Math.round(Math.max(260, Math.min(520, w*0.62)));
+    if(w<40 || !$("v-morning").classList.contains("active")) return fall;
+    var want=fillWant(c, $("v-morning"));
+    return isFinite(want) ? Math.round(Math.max(260, want)) : fall;
   }
   function mDoneNames(){ return mAll().filter(function(st){ return mDoneIds.indexOf(st.id)>=0; }).map(function(st){ return st.nm; }); }
   /* The evening keeps one entry: the short lines that were written, each under
