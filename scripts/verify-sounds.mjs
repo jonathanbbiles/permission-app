@@ -174,7 +174,9 @@ function fakePhone(o) {
   const say = (done) => { if (N.silent) return; const s = snap(done); N.listeners.forEach((f) => setTimeout(() => f(s), 0)); };
   const P = {
     store: (a) => { N.calls.push({ m: "store", id: a.id, v: a.v, t: Date.now() }); N.files[a.id + "-" + a.v] = a.data; return Promise.resolve({ ok: true }); },
-    start: (a) => { N.calls.push({ m: "start", id: a.id, v: a.v, endsAt: a.endsAt, t: Date.now() });
+    start: (a) => { N.calls.push({ m: "start", id: a.id, v: a.v, endsAt: a.endsAt, src: a.src, frames: a.frames, t: Date.now() });
+      /* A recording: the real player decodes the bundled file itself. */
+      if (a.src && !N.files[a.id + "-" + a.v]) { if (N.failDecode) return Promise.resolve({ ok: false, reason: "decode-failed" }); N.files[a.id + "-" + a.v] = "decoded:" + a.src; }
       if (!N.files[a.id + "-" + a.v]) return Promise.resolve({ ok: false, reason: "missing" });
       if (N.failStart) return Promise.resolve({ ok: false, reason: "failed" });
       N.run = { id: a.id, endsAt: a.endsAt, from: Date.now(), held: false }; return Promise.resolve({ ok: true }); },
@@ -211,6 +213,11 @@ async function open(hour, opts = {}) {
   if (opts.real) { await page.addInitScript(watchPlayers); tick = realSleep; }
   else { await page.addInitScript(fakeClock, new Date(2026, 10, 24, hour, 5, 0).getTime()); await page.addInitScript(fakePlayers); tick = (ms) => page.evaluate((m) => window.__advance(m), ms); }
   if (opts.phone) await page.addInitScript(fakePhone, opts.phone === true ? {} : opts.phone);
+  /* 1.13.0: rain is a recording now. The two-player and hand-over checks are
+     about GENERATED sounds, so most runs start with pink noise chosen;
+     pick:null keeps the app's own default (rain). */
+  const pick = opts.pick === undefined ? "pink" : opts.pick;
+  if (pick) await page.addInitScript((k) => { try { if (!localStorage.getItem("perm_sound_id")) localStorage.setItem("perm_sound_id", k); } catch (e) {} }, pick);
   await page.goto(URL_, { waitUntil: "load" });
   await page.waitForSelector("#pad button.key");
   const tap4 = async () => { for (let i = 0; i < 4; i++) { await page.click('#pad button.key:has-text("1")'); await tick(80); } };
@@ -243,25 +250,27 @@ const firstHeardSince = (snapshot, since) => { const g = snapshot.segs.filter((x
 /* ============================================================== the screen */
 console.log("\nHome and the Sounds screen, at 10:05 at night");
 {
-  const b = await open(22, { dpr: 2 }); const { page, tick } = b;
+  const b = await open(22, { dpr: 2, pick: null }); const { page, tick } = b;
   const order = await page.evaluate(() => [...document.getElementById("v-home").children].map((e) => e.id || e.className.split(" ")[0]));
   ok("one Sounds card on Home, a real button", (await page.locator("button#cardSounds").count()) === 1);
   ok("it is the last thing above the journal, under the four tiles", order.indexOf("cardSounds") === order.indexOf("sechead") - 1 && order.indexOf("cardSounds") === order.indexOf("modes") + 1, order.join(","));
-  ok("the card says what it is for", (await text(page, "#soundsSub")) === "Rain, waves, soft noise to rest in");
+  ok("the card says what it is for", (await text(page, "#soundsSub")) === "Rain, ocean, forest, storms and soft noise");
   ok("nothing has been made or played before it is opened", (await b.snap()).urls.length === 0 && (await b.snap()).players.length === 0);
   await page.locator("#cardSounds").scrollIntoViewIfNeeded(); await shot(page, "s1-home");
   await b.openSounds();
   ok("the card opens the Sounds screen", await page.locator("#v-sounds").isVisible() && !(await page.locator("#v-home").isVisible()));
   ok("the brand header is hidden there, like every other sub-screen", !(await page.locator("header").isVisible()));
   const rows = await page.locator("#sList .s-opt").evaluateAll((els) => els.map((e) => ({ nm: e.querySelector(".nm").textContent, dsc: e.querySelector(".dsc").textContent, on: e.getAttribute("aria-pressed"), tag: e.tagName, h: e.getBoundingClientRect().height })));
-  ok("four sounds: Rain, Ocean, Brown noise, White noise", rows.map((r) => r.nm).join("|") === "Rain|Ocean|Brown noise|White noise", JSON.stringify(rows));
+  ok("twenty-two sounds, from Rain to White noise", rows.length === 22 && rows[0].nm === "Rain" && rows[1].nm === "Light rain" && rows[21].nm === "White noise", JSON.stringify(rows.map((r) => r.nm)));
+  const groups = await page.locator("#sList .s-grp").evaluateAll((els) => els.map((e) => e.textContent));
+  ok("in five groups, each with a heading", groups.join(",") === "Rain,Water,Nature,Cozy,Noise", groups.join(","));
   ok("each is a real button at least 44pt tall", rows.every((r) => r.tag === "BUTTON" && r.h >= 44));
-  ok("Rain is chosen to begin with, and only Rain", rows.map((r) => r.on).join(",") === "true,false,false,false");
+  ok("Rain is chosen to begin with, and only Rain", rows[0].on === "true" && rows.slice(1).every((r) => r.on === "false"));
   ok("it starts at 30 minutes", (await text(page, "#sDurTx")) === "30 minutes" && (await page.locator("#sRange").inputValue()) === "4");
   ok("the button says Play, and nothing is playing", (await text(page, "#sPlay")) === "Play" && (await text(page, "#sNow")) === "" && !(await page.locator("#sOff").isVisible()));
   await tick(900);
   let s = await b.snap();
-  ok("the chosen sound is made a moment after the screen opens, so Play answers at once", s.urls.length === 1 && s.urls[0].size === LOOP_BYTES, JSON.stringify(s.urls));
+  ok("Rain is a recording, so nothing has to be made when the screen opens", s.urls.length === 0, JSON.stringify(s.urls));
   ok("making it plays nothing", s.log.filter((e) => e.ev === "play").length === 0);
   await shot(page, "s2-sounds");
 
@@ -285,20 +294,23 @@ console.log("\nHome and the Sounds screen, at 10:05 at night");
   ok("2 hr lights up when it is the length", (await page.locator("#sQuick button.on").innerText()) === "2 hr" && (await text(page, "#sDurTx")) === "2 hours");
 
   /* the sound */
-  await page.click('#sList .s-opt[data-snd="ocean"]'); await tick(900);
-  ok("choosing Ocean ticks Ocean and nothing else", (await page.locator('#sList .s-opt[aria-pressed="true"]').evaluateAll((e) => e.map((x) => x.dataset.snd).join(","))) === "ocean");
+  await page.click('#sList .s-opt[data-snd="brown"]'); await tick(900);
+  ok("choosing Brown noise ticks it and nothing else", (await page.locator('#sList .s-opt[aria-pressed="true"]').evaluateAll((e) => e.map((x) => x.dataset.snd).join(","))) === "brown");
+  s = await b.snap();
+  ok("a noise is made a moment after it is chosen, so Play answers at once", s.urls.length === 1 && s.urls[0].size === LOOP_BYTES, JSON.stringify(s.urls));
+  await page.click('#sList .s-opt[data-snd="white"]'); await tick(900);
   s = await b.snap();
   ok("choosing a sound does not start it", s.log.filter((e) => e.ev === "play").length === 0 && (await text(page, "#sPlay")) === "Play");
   ok("the new sound is made ready and the old one let go", s.urls.length === 2 && s.revoked.includes(s.urls[0].url));
 
   await page.reload({ waitUntil: "load" }); await page.waitForSelector("#pad button.key"); await b.tap4(); await tick(3000);
   await b.openSounds();
-  ok("the sound and the length are remembered", (await page.locator('#sList .s-opt[aria-pressed="true"]').getAttribute("data-snd")) === "ocean" && (await text(page, "#sDurTx")) === "2 hours");
+  ok("the sound and the length are remembered", (await page.locator('#sList .s-opt[aria-pressed="true"]').getAttribute("data-snd")) === "white" && (await text(page, "#sDurTx")) === "2 hours");
   clean(b, "screen"); await b.ctx.close();
 }
 
 /* ======================================================= a whole ten minutes */
-console.log("\nRain for ten minutes, start to finish");
+console.log("\nPink noise for ten minutes, start to finish");
 {
   const b = await open(22); const { page, tick } = b;
   await b.openSounds(); await tick(900);
@@ -310,10 +322,10 @@ console.log("\nRain for ten minutes, start to finish");
   ok("the piece it plays is the 90-second loop", p0[0].dur === 90);
   ok("the second player is started in the same tap, muted, and stopped at once", p0.length === 2 && p0[1].id === 1 && p0[1].muted === true && p0[1].t === p0[0].t && s.players[1].paused && s.players[1].muted === false && s.players[1].t === 0, JSON.stringify(p0[1]) + JSON.stringify(s.players[1]));
   ok("only the first can be heard", s.heard.join(",") === "0");
-  ok("the button turns to Stop and the time shows", (await text(page, "#sPlay")) === "Stop" && (await text(page, "#sNow")) === "Rain · 10 minutes left" && !(await page.locator("#sOff").isVisible()));
+  ok("the button turns to Stop and the time shows", (await text(page, "#sPlay")) === "Stop" && (await text(page, "#sNow")) === "Pink noise · 10 minutes left" && !(await page.locator("#sOff").isVisible()));
   await shot(page, "s3-playing");
   await runTo(page, tick, T + 61000);
-  ok("a minute later it says nine minutes", (await text(page, "#sNow")) === "Rain · 9 minutes left", await text(page, "#sNow"));
+  ok("a minute later it says nine minutes", (await text(page, "#sNow")) === "Pink noise · 9 minutes left", await text(page, "#sNow"));
   await runTo(page, tick, T + 81000);
   s = await b.snap();
   ok("at 81 seconds the first piece is still the only one", s.heard.join(",") === "0" && s.segs.length === 1);
@@ -325,14 +337,14 @@ console.log("\nRain for ten minutes, start to finish");
   ok("by 92 seconds the first has ended by itself and the second carries on", s.heard.join(",") === "1" && s.log.some((e) => e.ev === "ended" && e.id === 0));
   ok("the app never paused a piece that could be heard", s.log.filter((e) => e.ev === "pause" && e.was === "playing" && !e.muted).length === 0, JSON.stringify(s.log.filter((e) => e.ev === "pause")));
   await page.click("#sBack"); await tick(600);
-  ok("Home says what is playing and how long is left", /^Rain · 9 minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
+  ok("Home says what is playing and how long is left", /^Pink noise · 9 minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
   ok("leaving the screen does not stop it", (await b.snap()).heard.length === 1);
   await page.locator("#cardSounds").scrollIntoViewIfNeeded(); await shot(page, "s4-home-playing");
   await b.openSounds();
-  ok("coming back shows it still running", (await text(page, "#sPlay")) === "Stop" && /^Rain · \d minutes left$/.test(await text(page, "#sNow")));
+  ok("coming back shows it still running", (await text(page, "#sPlay")) === "Stop" && /^Pink noise · \d minutes left$/.test(await text(page, "#sNow")));
   await runTo(page, tick, T + 596000);
   s = await b.snap();
-  ok("four seconds before the end something is still playing", s.heard.length >= 1 && (await text(page, "#sNow")) === "Rain · under a minute left", JSON.stringify(s.heard) + (await text(page, "#sNow")));
+  ok("four seconds before the end something is still playing", s.heard.length >= 1 && (await text(page, "#sNow")) === "Pink noise · under a minute left", JSON.stringify(s.heard) + (await text(page, "#sNow")));
   await runTo(page, tick, T + 603000);
   s = await b.snap();
   const h = heard(s, T - 1);
@@ -347,7 +359,7 @@ console.log("\nRain for ten minutes, start to finish");
   await tick(30000);
   ok("and nothing starts again afterwards", (await b.snap()).heard.length === 0 && (await b.snap()).log.filter((e) => e.ev === "play" && e.t > h.last + 100).length === 0);
   await page.click("#sBack"); await tick(500);
-  ok("Home goes back to its plain line", (await text(page, "#soundsSub")) === "Rain, waves, soft noise to rest in");
+  ok("Home goes back to its plain line", (await text(page, "#soundsSub")) === "Rain, ocean, forest, storms and soft noise");
   clean(b, "ten minutes"); ok("ten minutes: no error inside a player or timer callback", s.errors.length + s.clockErrors.length === 0, s.errors.concat(s.clockErrors).join(" | "));
   await b.ctx.close();
 }
@@ -397,13 +409,13 @@ console.log("\nStop, another sound, another length");
   await page.click("#sPlay"); await tick(40);
   const T1 = firstHeardSince(await b.snap(), mark);
   await runTo(page, tick, T1 + 50000);
-  await page.click('#sList .s-opt[data-snd="ocean"]'); await tick(300);
+  await page.click('#sList .s-opt[data-snd="white"]'); await tick(300);
   s = await b.snap();
   const lastPlay = s.log.filter((e) => e.ev === "play" && !e.muted).pop();
-  ok("choosing Ocean while Rain plays swaps the sound straight away", s.heard.join(",") === "0" && lastPlay.url !== s.urls[0].url && lastPlay.from === 0 && lastPlay.revoked === false && lastPlay.t > T1 + 49000, JSON.stringify(lastPlay));
-  ok("and keeps the time that was left", (await text(page, "#sNow")) === "Ocean · 30 minutes left" && (await text(page, "#sPlay")) === "Stop");
+  ok("choosing White noise while Pink noise plays swaps the sound straight away", s.heard.join(",") === "0" && lastPlay.url !== s.urls[0].url && lastPlay.from === 0 && lastPlay.revoked === false && lastPlay.t > T1 + 49000, JSON.stringify(lastPlay));
+  ok("and keeps the time that was left", (await text(page, "#sNow")) === "White noise · 30 minutes left" && (await text(page, "#sPlay")) === "Stop");
   const plays = s.log.filter((e) => e.ev === "play").length;
-  await page.click('#sList .s-opt[data-snd="ocean"]'); await tick(300);
+  await page.click('#sList .s-opt[data-snd="white"]'); await tick(300);
   ok("choosing the sound that is already playing changes nothing", (await b.snap()).log.filter((e) => e.ev === "play").length === plays);
   await runTo(page, tick, T1 + 1800000 - 3000);
   ok("three seconds before the first end time it is still playing", (await b.snap()).heard.length >= 1);
@@ -418,7 +430,7 @@ console.log("\nStop, another sound, another length");
   await runTo(page, tick, T2 + 60000);
   const pausesBefore = (await b.snap()).log.filter((e) => e.ev === "pause" && e.was === "playing").length;
   await page.click('#sQuick button[data-min="10"]'); const tC = await now(page); await tick(300);
-  ok("a new length while it plays runs from now", (await text(page, "#sNow")) === "Ocean · 10 minutes left");
+  ok("a new length while it plays runs from now", (await text(page, "#sNow")) === "White noise · 10 minutes left");
   ok("and does not interrupt the sound", (await b.snap()).log.filter((e) => e.ev === "pause" && e.was === "playing").length === pausesBefore && (await b.snap()).heard.length === 1);
   await runTo(page, tick, tC + 600000 - 4000);
   ok("still playing four seconds before the new end", (await b.snap()).heard.length >= 1);
@@ -426,7 +438,7 @@ console.log("\nStop, another sound, another length");
   /* the last fade is under way: ask for more time */
   await page.click('#sQuick button[data-min="30"]'); const tD = await now(page); await tick(400);
   s = await b.snap();
-  ok("more time, asked for during the last fade, starts it up again", s.heard.length === 1 && (await text(page, "#sNow")) === "Ocean · 30 minutes left" && (await text(page, "#sPlay")) === "Stop");
+  ok("more time, asked for during the last fade, starts it up again", s.heard.length === 1 && (await text(page, "#sNow")) === "White noise · 30 minutes left" && (await text(page, "#sPlay")) === "Stop");
   await runTo(page, tick, tD + 1800000 + 3000);
   s = await b.snap(); h = heard(s, tD - 200);
   ok("and it runs the whole new length, without a gap, then stops", s.heard.length === 0 && h.gap === 0 && h.last - (tD + 1800000) <= 500 && h.last - (tD + 1800000) >= -2400, `gap ${h.gap} off by ${(h.last - (tD + 1800000)) / 1000}s`);
@@ -467,12 +479,12 @@ console.log("\nA call comes in");
   ok("the app did not pause anything itself (on iOS that would cancel the resume)", s.log.slice(before).filter((e) => e.ev === "pause").length === 0, JSON.stringify(s.log.slice(before)));
   await shot(page, "s5-paused");
   await page.click("#sBack"); await tick(500);
-  ok("Home says it is paused", (await text(page, "#soundsSub")) === "Rain · paused");
+  ok("Home says it is paused", (await text(page, "#soundsSub")) === "Pink noise · paused");
   await b.openSounds();
   await runTo(page, tick, T + 166000);
   await page.evaluate(() => window.__snd.resume()); await tick(700);
   s = await b.snap();
-  ok("when the call ends and iOS resumes the player, the app carries on by itself", s.heard.length === 1 && (await text(page, "#sPlay")) === "Stop" && /^Rain · \d minutes left$/.test(await text(page, "#sNow")) && !(await page.locator("#sOff").isVisible()), JSON.stringify(s.heard) + (await text(page, "#sNow")));
+  ok("when the call ends and iOS resumes the player, the app carries on by itself", s.heard.length === 1 && (await text(page, "#sPlay")) === "Stop" && /^Pink noise · \d minutes left$/.test(await text(page, "#sNow")) && !(await page.locator("#sOff").isVisible()), JSON.stringify(s.heard) + (await text(page, "#sNow")));
   ok("from where it was, not from the top", s.log.filter((e) => e.ev === "play" && !e.muted).pop().from > 30);
   await runTo(page, tick, T + 600000 + 4000);
   s = await b.snap();
@@ -501,7 +513,7 @@ console.log("\nA call comes in");
   s = await b.snap();
   const again = s.log.filter((e) => e.ev === "play" && !e.muted).pop();
   ok("Carry on starts it again from the top of a fresh piece, fading in", s.heard.length === 1 && again.from === 0 && (await text(page, "#sPlay")) === "Stop", JSON.stringify(again));
-  ok("with the end time unchanged", (await text(page, "#sNow")) === "Rain · 10 minutes left");
+  ok("with the end time unchanged", (await text(page, "#sNow")) === "Pink noise · 10 minutes left");
   await page.evaluate(() => window.__snd.interrupt()); await tick(700);
   await page.click("#sOff"); await tick(300);
   s = await b.snap();
@@ -520,7 +532,7 @@ console.log("\nA call comes in");
   const T3 = firstHeardSince(await b.snap(), mark);
   await runTo(page, tick, T3 + 20000);
   let acts = await page.evaluate(() => ({ play: typeof window.__acts.play, pause: typeof window.__acts.pause, stop: typeof window.__acts.stop, title: navigator.mediaSession.metadata && navigator.mediaSession.metadata.title, artist: navigator.mediaSession.metadata && navigator.mediaSession.metadata.artist }));
-  ok("the lock screen is given the sound's name and pause, play and stop", acts.play === "function" && acts.pause === "function" && acts.stop === "function" && acts.title === "Rain" && acts.artist === "Permission", JSON.stringify(acts));
+  ok("the lock screen is given the sound's name and pause, play and stop", acts.play === "function" && acts.pause === "function" && acts.stop === "function" && acts.title === "Pink noise" && acts.artist === "Permission", JSON.stringify(acts));
   await page.evaluate(() => window.__acts.pause()); await tick(600);
   ok("its pause pauses", (await b.snap()).heard.length === 0 && (await text(page, "#sPlay")) === "Carry on");
   await page.evaluate(() => window.__acts.play()); await tick(600);
@@ -579,7 +591,7 @@ console.log("\nThe rest of the app while a sound plays");
   await tick(100000);
   ok("and it does not come back by itself", (await b.snap()).heard.length === 0);
   await page.click("#v-voice .iconbtn.back"); await tick(600);
-  ok("Home is back to its plain line", (await text(page, "#soundsSub")) === "Rain, waves, soft noise to rest in");
+  ok("Home is back to its plain line", (await text(page, "#soundsSub")) === "Rain, ocean, forest, storms and soft noise");
 
   await b.openSounds();
   ok("the screen shows it stopped, with the choice kept", (await text(page, "#sPlay")) === "Play" && (await page.locator('#sList .s-opt[aria-pressed="true"]').getAttribute("data-snd")) === "white");
@@ -620,13 +632,13 @@ console.log("\nOn the phone: the native player (1.11.1)");
   await page.click("#sPlay"); await tick(300);
   let n = await nat();
   ok("Play asks the phone, is told the loop is missing, hands it over once, and asks again",
-     n.calls.map((c) => c.m).join(",") === "start,store,start" && n.calls.every((c) => c.id === "rain" && c.v === "1"), JSON.stringify(n.calls));
+     n.calls.map((c) => c.m).join(",") === "start,store,start" && n.calls.every((c) => c.id === "pink" && c.v === "1"), JSON.stringify(n.calls));
   ok("the phone is given the end time: thirty minutes from the tap", Math.abs(n.calls[2].endsAt - (t0 + 30 * 60000)) < 1500 && n.run && n.run.endsAt === n.calls[2].endsAt, JSON.stringify(n.calls[2]));
   ok("the page's own players stay silent", (await webPlays()) === 0 && (await b.snap()).heard.length === 0);
-  ok("the screen says Stop, and how long is left", (await text(page, "#sPlay")) === "Stop" && /^Rain · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  ok("the screen says Stop, and how long is left", (await text(page, "#sPlay")) === "Stop" && /^Pink noise · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
 
   const w = await page.evaluate(() => {
-    const bin = atob(window.__nat.files["rain-1"]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    const bin = atob(window.__nat.files["pink-1"]), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
     const v = new DataView(u.buffer), nS = (u.length - 44) / 2, x = (i) => v.getInt16(44 + i * 2, true) / 32767;
     const rms = (a, z) => { let q = 0; for (let i = a; i < z; i++) q += x(i) * x(i); return Math.sqrt(q / (z - a)); };
     let step = 0, worst = 0, peak = 0; for (let i = 1; i < nS; i++) { const d = Math.abs(x(i) - x(i - 1)); step += d; if (d > worst) worst = d; const a = Math.abs(x(i)); if (a > peak) peak = a; }
@@ -640,13 +652,13 @@ console.log("\nOn the phone: the native player (1.11.1)");
 
   await tick(10 * 60000);
   ok("ten minutes on, nothing more was asked of the phone and nothing was started by the page",
-     (await nat()).calls.length === 3 && (await webPlays()) === 0 && /^Rain · 20 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+     (await nat()).calls.length === 3 && (await webPlays()) === 0 && /^Pink noise · 20 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
 
   await page.evaluate(() => window.__nat.interrupt()); await tick(600);
   ok("a call: the screen says Paused and offers to carry on", (await text(page, "#sPlay")) === "Carry on" && /^Paused · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
   ok("and the page does not stop the phone's player, so it can come back by itself", (await nat()).calls.length === 3 && !!(await nat()).run);
   await page.evaluate(() => window.__nat.resume()); await tick(600);
-  ok("the call ends: playing again, and the screen follows", (await text(page, "#sPlay")) === "Stop" && /^Rain · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  ok("the call ends: playing again, and the screen follows", (await text(page, "#sPlay")) === "Stop" && /^Pink noise · /.test(await text(page, "#sNow")), await text(page, "#sNow"));
 
   const t1 = await now(page);
   await page.click("#sMore"); await tick(300);
@@ -654,10 +666,10 @@ console.log("\nOn the phone: the native player (1.11.1)");
   ok("a new length is sent to the phone as a new end time, without restarting the sound",
      n.calls.length === 4 && n.calls[3].m === "setEnd" && Math.abs(n.calls[3].endsAt - (t1 + 35 * 60000)) < 1500, JSON.stringify(n.calls.slice(3)));
 
-  await page.click('#sList .s-opt[data-snd="ocean"]'); await tick(300);
+  await page.click('#sList .s-opt[data-snd="white"]'); await tick(300);
   n = await nat();
   ok("another sound: its loop is handed over and it plays to the same end time",
-     n.calls.slice(4).map((c) => c.m + ":" + c.id).join(",") === "start:ocean,store:ocean,start:ocean" && n.calls[6].endsAt === n.calls[3].endsAt && n.run.id === "ocean", JSON.stringify(n.calls.slice(4)));
+     n.calls.slice(4).map((c) => c.m + ":" + c.id).join(",") === "start:white,store:white,start:white" && n.calls[6].endsAt === n.calls[3].endsAt && n.run.id === "white", JSON.stringify(n.calls.slice(4)));
 
   await page.click("#sPlay"); await tick(300);
   n = await nat();
@@ -667,13 +679,13 @@ console.log("\nOn the phone: the native player (1.11.1)");
   ok("Play again: the phone already has the loop, so it just starts", n.calls.slice(-1)[0].m === "start" && n.calls.filter((c) => c.m === "store").length === 2 && !!n.run);
 
   await page.click("#sBack"); await tick(700);
-  ok("Home says what is playing", /^Ocean · 35 minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
+  ok("Home says what is playing", /^White noise · 35 minutes left$/.test(await text(page, "#soundsSub")), await text(page, "#soundsSub"));
   await b.openSounds();
   const end = (await nat()).run.endsAt, before = (await nat()).calls.length;
   await runTo(page, tick, end + 1600);
   n = await nat();
   ok("when the time is up the phone ends it by itself (the page only confirms the stop)",
-     !n.run && n.calls.slice(before).every((c) => c.m === "stop") && n.calls.slice(before).length <= 1 && /Rain, waves, soft noise/.test(await text(page, "#soundsSub")), JSON.stringify(n.calls.slice(before)));
+     !n.run && n.calls.slice(before).every((c) => c.m === "stop") && n.calls.slice(before).length <= 1 && /Rain, ocean, forest, storms and soft noise/.test(await text(page, "#soundsSub")), JSON.stringify(n.calls.slice(before)));
   ok("Finished. Rest well.", (await text(page, "#sNow")) === "Finished. Rest well." && (await text(page, "#sPlay")) === "Play", await text(page, "#sNow"));
   ok("through all of it the page's own players never made a sound", (await webPlays()) === 0 && (await b.snap()).segs.length === 0);
   clean(b, "native player"); await b.ctx.close();
@@ -714,6 +726,39 @@ console.log("\nOn the phone: the native player (1.11.1)");
   clean(b, "native player, picked up"); await b.ctx.close();
 }
 
+console.log("\nOn the phone: a recording (1.13.0)");
+{
+  const b = await open(22, { phone: true, pick: null }); const { page, tick } = b;
+  const nat = () => page.evaluate(() => ({ calls: window.__nat.calls.filter((c) => c.m !== "status"), run: window.__nat.run, files: Object.assign({}, window.__nat.files) }));
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, "www/sounds/manifest.json"), "utf8"));
+  await b.openSounds(); await tick(1200);
+  ok("opening the screen on Rain makes nothing and asks the phone for nothing", (await nat()).calls.length === 0 && (await b.snap()).urls.length === 0);
+  const t0 = await now(page);
+  await page.click("#sPlay"); await tick(300);
+  let n = await nat();
+  ok("Play asks the phone once, by the recording's file and exact length, and hands nothing over",
+     n.calls.length === 1 && n.calls[0].m === "start" && n.calls[0].id === "rain" && n.calls[0].src === "sounds/rain.m4a" &&
+     n.calls[0].frames === man.rain.frames && /^r\d+$/.test(n.calls[0].v) && Math.abs(n.calls[0].endsAt - (t0 + 30 * 60000)) < 1500, JSON.stringify(n.calls));
+  ok("nothing was made on the page, and its own players stayed silent", (await b.snap()).urls.length === 0 && (await b.snap()).log.filter((e) => e.ev === "play").length === 0);
+  ok("the screen says Stop, and Rain with the time left", (await text(page, "#sPlay")) === "Stop" && /^Rain · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  await page.click('#sList .s-opt[data-snd="storm"]'); await tick(300);
+  n = await nat();
+  ok("another recording plays to the same end time, by its own file",
+     n.calls[n.calls.length - 1].m === "start" && n.calls[n.calls.length - 1].src === "sounds/storm.m4a" && n.calls[n.calls.length - 1].endsAt === n.calls[0].endsAt && n.run.id === "storm");
+  await page.click('#sList .s-opt[data-snd="brown"]'); await tick(300);
+  n = await nat();
+  ok("a noise from the same screen still goes the old way: made here and handed over",
+     n.calls.slice(-3).map((c) => c.m + ":" + c.id).join(",") === "start:brown,store:brown,start:brown" && !n.calls.slice(-3)[0].src, JSON.stringify(n.calls.slice(-3)));
+  await page.click("#sPlay"); await tick(300);
+  ok("Stop stops it", !(await nat()).run && (await text(page, "#sPlay")) === "Play");
+  await page.evaluate(() => { window.__nat.failDecode = true; });
+  await page.click('#sList .s-opt[data-snd="cafe"]'); await page.click("#sPlay"); await tick(400);
+  ok("a recording the phone cannot open leaves Play, and says so, without trying to make it on the page",
+     (await text(page, "#sPlay")) === "Play" && /Couldn’t start the sound/.test(await text(page, "#toastMsg")) &&
+     !(await nat()).calls.some((c) => c.m === "store" && c.id === "cafe"), await text(page, "#toastMsg"));
+  clean(b, "native player, recordings"); await b.ctx.close();
+}
+
 console.log("\nLayout");
 for (const [w, hgt, name] of [[320, 568, "small phone"], [390, 844, "phone"], [844, 390, "phone sideways"], [820, 1180, "iPad upright"], [1180, 820, "iPad sideways"]]) {
   const b = await open(22, { size: { width: w, height: hgt } }); const { page, tick } = b;
@@ -748,7 +793,7 @@ for (const [w, hgt, name] of [[320, 568, "small phone"], [390, 844, "phone"], [8
 
 /* ================================================================ dark */
 if (SHOTS) {
-  const b = await open(22, { dark: true, dpr: 2 }); await b.openSounds(); await b.page.click('#sList .s-opt[data-snd="ocean"]'); await b.page.click("#sPlay"); await b.tick(400);
+  const b = await open(22, { dark: true, dpr: 2 }); await b.openSounds(); await b.page.click('#sList .s-opt[data-snd="white"]'); await b.page.click("#sPlay"); await b.tick(400);
   await shot(b.page, "s7-dark-playing"); await b.ctx.close();
 }
 
@@ -761,7 +806,7 @@ console.log("\nReal media elements, in real time");
   let st = await page.evaluate(() => window.__real.els.map((a) => ({ paused: a.paused, t: a.currentTime, d: a.duration, muted: a.muted, err: a.error ? a.error.code : 0, ended: a.ended })));
   ok("the browser really plays the first piece: it is 90 seconds long and moving", st.length === 2 && !st[0].paused && st[0].t > 0.4 && Math.abs(st[0].d - 90) < 0.01 && st[0].err === 0, JSON.stringify(st));
   ok("the second player was readied without a sound: stopped, at the start, unmuted", st[1].paused && st[1].t === 0 && st[1].muted === false && st[1].err === 0, JSON.stringify(st[1]));
-  for (const id of ["ocean", "brown", "white", "rain"]) {
+  for (const id of ["brown", "white", "pink"]) {
     await page.click(`#sList .s-opt[data-snd="${id}"]`); await wait(900);
     st = await page.evaluate(() => window.__real.els.map((a) => ({ paused: a.paused, t: a.currentTime, d: a.duration, err: a.error ? a.error.code : 0 })));
     ok(`${id}: really decodes and plays`, !st[0].paused && st[0].t > 0.3 && Math.abs(st[0].d - 90) < 0.01 && st[0].err === 0 && st[1].err === 0, JSON.stringify(st));
@@ -770,14 +815,14 @@ console.log("\nReal media elements, in real time");
   await page.evaluate(() => window.__real.els[0].pause()); await wait(900);
   ok("a pause from outside is noticed", (await text(page, "#sPlay")) === "Carry on" && /^Paused · /.test(await text(page, "#sNow")));
   await page.evaluate(() => window.__real.els[0].play()); await wait(900);
-  ok("and so is the play that follows", (await text(page, "#sPlay")) === "Stop" && /^Rain · /.test(await text(page, "#sNow")));
+  ok("and so is the play that follows", (await text(page, "#sPlay")) === "Stop" && /^Pink noise · /.test(await text(page, "#sNow")));
   /* the first player's turn ends: sped up so 84 seconds take about five */
   await page.evaluate(() => { window.__real.els.forEach((a) => { a.playbackRate = 16; }); });
   await wait(6500);
   st = await page.evaluate(() => window.__real.els.map((a) => ({ paused: a.paused, t: a.currentTime, ended: a.ended, muted: a.muted })));
   ok("the second player really takes over when the first reaches its turn", !st[1].paused && st[1].t > 0.5 && st[1].muted === false, JSON.stringify(st));
   ok("and the first really runs out by itself", st[0].ended && st[0].paused, JSON.stringify(st[0]));
-  ok("the screen never noticed a thing", (await text(page, "#sPlay")) === "Stop" && /^Rain · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
+  ok("the screen never noticed a thing", (await text(page, "#sPlay")) === "Stop" && /^Pink noise · 30 minutes left$/.test(await text(page, "#sNow")), await text(page, "#sNow"));
   await wait(6500);
   st = await page.evaluate(() => window.__real.els.map((a) => ({ paused: a.paused, t: a.currentTime, ended: a.ended })));
   ok("then the first takes its turn again", !st[0].paused && st[0].t > 0.5 && st[1].ended, JSON.stringify(st));
@@ -786,7 +831,7 @@ console.log("\nReal media elements, in real time");
   ok("Stop really stops both", st.every(Boolean) && (await text(page, "#sPlay")) === "Play");
 
   /* measure each WAV the page built */
-  for (const id of ["rain", "ocean", "brown", "white"]) {
+  for (const id of ["pink", "brown", "white"]) {
     await page.click(`#sList .s-opt[data-snd="${id}"]`); await wait(900);
     const m = await page.evaluate(async () => {
       const u = window.__real.urls[window.__real.urls.length - 1];

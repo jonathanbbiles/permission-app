@@ -1,6 +1,7 @@
 import Foundation
 import Capacitor
 import AVFoundation
+import CoreMedia
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -31,8 +32,17 @@ import UIKit
      out and it never takes over someone else's playback. The cost of mixing:
      no lock-screen card. Stop is in the app.
 
- It plays audio. It never records, and it touches no file but its own copies
- of the four generated sounds in the caches folder.
+ Recorded sounds (1.13.0). Most sounds are now real field recordings that
+ ship inside the app as AAC (www/sounds/*.m4a, built by
+ scripts/build-sounds.py). The first time one is played, `start` gets its
+ `src` and `frames`, decodes the bundled file once (AVAssetReader, which
+ honours the file's edit list) to a 16-bit WAV in the caches folder, trims
+ any encoder priming at the front, keeps exactly `frames` frames, and loops
+ that like every other sound. Looping the WAV, not the AAC, is what makes
+ the join sample-exact.
+
+ It plays audio. It never records, it reads only its own bundled sounds,
+ and it writes only its own loops in the caches folder.
  */
 @objc(PermissionSoundsPlugin)
 public class PermissionSoundsPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -63,6 +73,7 @@ public class PermissionSoundsPlugin: CAPPlugin, CAPBridgedPlugin {
     private var savedCategory: AVAudioSession.Category?
     private var savedMode: AVAudioSession.Mode = .default
     private var savedOptions: AVAudioSession.CategoryOptions = []
+    private var startSeq = 0                // a newer start (or a stop) supersedes a decode still running
 
     private func nowMs() -> Double { return Date().timeIntervalSince1970 * 1000 }
 
@@ -121,27 +132,129 @@ public class PermissionSoundsPlugin: CAPPlugin, CAPBridgedPlugin {
         let id = call.getString("id") ?? ""
         let v = call.getString("v") ?? ""
         let ends = call.getDouble("endsAt") ?? 0
+        let src = call.getString("src") ?? ""
+        let frames = Int(call.getDouble("frames") ?? 0)
         DispatchQueue.main.async {
-            guard let url = self.fileURL(id, v), FileManager.default.fileExists(atPath: url.path) else {
-                call.resolve(["ok": false, "reason": "missing"]); return
-            }
+            self.startSeq += 1
+            let seq = self.startSeq
+            guard let url = self.fileURL(id, v) else { call.resolve(["ok": false, "reason": "bad-name"]); return }
             guard ends - self.nowMs() > 1000 else { call.resolve(["ok": false, "reason": "past"]); return }
-            self.halt()
-            self.soundId = id; self.endsAt = ends; self.from = self.nowMs()
-            do {
-                try self.begin(url)
-                self.observe()
-                self.startTicker()
-                call.resolve(["ok": true])
-            } catch {
-                self.halt()
-                call.resolve(["ok": false, "reason": "failed", "detail": error.localizedDescription])
+            if FileManager.default.fileExists(atPath: url.path) { self.play(call, id, url, ends); return }
+            guard !src.isEmpty else { call.resolve(["ok": false, "reason": "missing"]); return }
+            guard let bundled = self.bundledURL(src) else { call.resolve(["ok": false, "reason": "bad-src"]); return }
+            // First play of a recording: decode it once, off the main thread.
+            DispatchQueue.global(qos: .userInitiated).async {
+                var failure = ""
+                do { try self.decodeLoop(bundled, frames: frames, id: id, to: url) } catch { failure = error.localizedDescription }
+                DispatchQueue.main.async {
+                    if seq != self.startSeq { call.resolve(["ok": false, "reason": "superseded"]); return }
+                    if !failure.isEmpty { call.resolve(["ok": false, "reason": "decode-failed", "detail": failure]); return }
+                    guard ends - self.nowMs() > 1000 else { call.resolve(["ok": false, "reason": "past"]); return }
+                    self.play(call, id, url, ends)
+                }
             }
         }
     }
 
+    private func play(_ call: CAPPluginCall, _ id: String, _ url: URL, _ ends: Double) {
+        halt()
+        soundId = id; endsAt = ends; from = nowMs()
+        do {
+            try begin(url)
+            observe()
+            startTicker()
+            call.resolve(["ok": true])
+        } catch {
+            halt()
+            call.resolve(["ok": false, "reason": "failed", "detail": error.localizedDescription])
+        }
+    }
+
     @objc func stop(_ call: CAPPluginCall) {
-        DispatchQueue.main.async { self.halt(); call.resolve(["ok": true]) }
+        DispatchQueue.main.async { self.startSeq += 1; self.halt(); call.resolve(["ok": true]) }
+    }
+
+    // MARK: - recorded sounds
+
+    /// A sound that ships with the app: "sounds/<name>.m4a" inside the web
+    /// folder Capacitor bundles as `public`. Nothing else is accepted.
+    private func bundledURL(_ src: String) -> URL? {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789-")
+        guard src.hasPrefix("sounds/"), src.hasSuffix(".m4a") else { return nil }
+        let name = String(src.dropFirst("sounds/".count).dropLast(".m4a".count))
+        guard !name.isEmpty, name.count <= 32, name.unicodeScalars.allSatisfy({ allowed.contains($0) }),
+              let pub = Bundle.main.url(forResource: "public", withExtension: nil) else { return nil }
+        let url = pub.appendingPathComponent("sounds", isDirectory: true).appendingPathComponent(name + ".m4a")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func fail(_ why: String) -> NSError {
+        return NSError(domain: "PermissionSounds", code: 2, userInfo: [NSLocalizedDescriptionKey: why])
+    }
+
+    /// Decode a bundled recording to a 44.1 kHz stereo 16-bit WAV loop at `dst`.
+    private func decodeLoop(_ src: URL, frames: Int, id: String, to dst: URL) throws {
+        let asset = AVURLAsset(url: src)
+        guard let track = asset.tracks(withMediaType: .audio).first else { throw fail("no audio in the recording") }
+        let reader = try AVAssetReader(asset: asset)
+        let settings: [String: Any] = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: 44100,
+            AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 16,
+            AVLinearPCMIsFloatKey: false,
+            AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false
+        ]
+        let output = AVAssetReaderTrackOutput(track: track, outputSettings: settings)
+        output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { throw fail("the recording cannot be read") }
+        reader.add(output)
+        guard reader.startReading() else { throw fail("the recording cannot be read") }
+        var pcm = Data()
+        pcm.reserveCapacity(max(frames, 44100) * 4 + 65536)
+        while let buffer = output.copyNextSampleBuffer() {
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { continue }
+            let length = CMBlockBufferGetDataLength(block)
+            if length == 0 { continue }
+            var chunk = Data(count: length)
+            let status = chunk.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) -> OSStatus in
+                guard let base = raw.baseAddress else { return -1 }
+                return CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: base)
+            }
+            if status == kCMBlockBufferNoErr { pcm.append(chunk) }
+        }
+        guard reader.status == .completed else { throw fail("the recording stopped part way") }
+        let total = pcm.count / 4
+        // An encoder's priming decodes as near-silence at the very front; a
+        // recording never has 1,000 samples running that quiet, so a run of
+        // them at the start is priming and is dropped (at most 2,112, AAC's).
+        var lead = 0
+        pcm.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let s = raw.bindMemory(to: Int16.self)
+            let cap = min(2112, total)
+            while lead < cap && abs(Int(s[lead * 2])) <= 64 && abs(Int(s[lead * 2 + 1])) <= 64 { lead += 1 }
+        }
+        if lead < 256 { lead = 0 }          // a short quiet start is the recording itself
+        let keep = frames > 0 ? min(frames, total - lead) : total - lead
+        guard keep >= 22050 else { throw fail("the recording is too short") }
+        var wav = Data()
+        func u32(_ v: UInt32) { var x = v.littleEndian; withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) } }
+        func u16(_ v: UInt16) { var x = v.littleEndian; withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) } }
+        let bytes = UInt32(keep * 4)
+        wav.append(contentsOf: Array("RIFF".utf8)); u32(36 + bytes); wav.append(contentsOf: Array("WAVE".utf8))
+        wav.append(contentsOf: Array("fmt ".utf8)); u32(16); u16(1); u16(2); u32(44100); u32(44100 * 4); u16(4); u16(16)
+        wav.append(contentsOf: Array("data".utf8)); u32(bytes)
+        wav.append(pcm.subdata(in: (lead * 4)..<((lead + keep) * 4)))
+        let fm = FileManager.default
+        let dir = dst.deletingLastPathComponent()
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: nil)
+        if let old = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: []) {
+            for f in old where f.lastPathComponent.hasPrefix(id + "-") && f.lastPathComponent != dst.lastPathComponent {
+                try? fm.removeItem(at: f)
+            }
+        }
+        try wav.write(to: dst, options: .atomic)
     }
 
     /// A new end time for the sound that is playing.

@@ -468,17 +468,9 @@
     /* 1.12.0: no reading-measure cap on a tablet any more. The editors used
        to stop at 820pt and Morning/Sounds at 620pt, which left a band of
        empty screen down each side; the page now uses the screen it is on
-       (the body's own 1180pt cap still applies). Sounds: the spare height
-       goes to the four rows, so they become bigger targets instead of
-       leaving the bottom of the screen empty. */
+       (the body's own 1180pt cap still applies). Sounds (1.13.0): 22 sounds
+       are tiles, three or four across (set with the tile rules below). */
     #v-text, #v-voice, #v-entry{max-width:none;}
-    .s-list .s-opt{flex:1 0 auto; padding:14px 20px; gap:18px;}
-    /* .s-list in front: the phone's .s-opt rules come later in the file */
-    .s-list .s-opt .ic{width:56px; height:56px; border-radius:16px;}
-    .s-list .s-opt .ic svg{width:26px; height:26px;}
-    .s-list .s-opt .nm{font-size:19px;}
-    .s-list .s-opt .dsc{font-size:15px; margin-top:3px;}
-    .s-list .s-opt .ck{width:30px; height:30px;}
     textarea{min-height:260px; font-size:19px;}
     .btn{font-size:17px; padding:17px 20px;}
     .btn.small{min-height:48px;}
@@ -750,10 +742,18 @@
      class: here exactly one is chosen, so the other three are not dimmed the
      way a switched-off practice is, and nothing that counts Morning's rows
      counts these. */
-  .s-list{display:flex; flex-direction:column; gap:8px; margin-bottom:16px;}
-  .s-opt{display:flex; align-items:center; gap:12px; width:100%; text-align:left; font-family:inherit; cursor:pointer;
+  /* 1.13.0: twenty-two sounds, so they are TILES, two across on a phone,
+     three from 600pt, four from 900pt, under a heading per group. A list of
+     22 rows pushed Play two screens down. Play itself stays in reach: it
+     sticks to the bottom of the screen while the tiles scroll. */
+  .s-list{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-bottom:16px;}
+  .s-grp{grid-column:1 / -1;}
+  .s-opt{display:flex; flex-direction:column; align-items:flex-start; gap:8px; width:100%; text-align:left; font-family:inherit; cursor:pointer; position:relative;
     background:linear-gradient(180deg,var(--surface),var(--surface-tint)); border:1px solid var(--line2); border-radius:var(--radius-sm);
-    padding:10px 13px; color:var(--ink); min-height:56px; transition:border-color .15s, transform .12s;}
+    padding:11px 12px 12px; color:var(--ink); min-height:96px; transition:border-color .15s, transform .12s;}
+  .s-opt .ck{position:absolute; top:10px; right:10px;}
+  .s-opt .dsc{display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;}
+  #v-sounds #sPlay{position:sticky; bottom:max(12px, env(safe-area-inset-bottom)); z-index:3;}
   .s-opt:active{transform:scale(.985);}
   .s-opt .ic{width:36px; height:36px; border-radius:11px; flex:none; display:flex; align-items:center; justify-content:center;
     background:linear-gradient(155deg,var(--secondary),var(--secondary-deep)); color:var(--on-accent);}
@@ -783,7 +783,15 @@
   #sOff{margin-top:6px;}
   .s-now{font-size:14px; color:var(--ink-soft); text-align:center; min-height:22px; margin:12px 4px 0; font-variant-numeric:tabular-nums;}
   .s-note{font-size:12px; color:var(--muted); line-height:1.55; text-align:center; margin:18px 6px 6px;}
+  .s-credit{font-size:10.5px; color:var(--muted); opacity:.8; line-height:1.5; text-align:center; margin:4px 10px 8px;}
+  .s-grp{font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:1.8px; font-weight:800; margin:10px 4px 0;}
+  @media (min-width: 900px){ .s-list{grid-template-columns:repeat(4,minmax(0,1fr));} }
+  .s-grp:first-child{margin-top:0;}
   @media (min-width: 600px){
+    .s-list{grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px;}
+    .s-opt{padding:14px 14px 15px; min-height:112px;}
+    .s-opt .ic{width:42px; height:42px; border-radius:13px;} .s-opt .ic svg{width:21px; height:21px;}
+    .s-opt .nm{font-size:16px;} .s-opt .dsc{font-size:13px;}
     .modeseg.s-quick{grid-template-columns:repeat(6,1fr);}
     .s-dur .v{font-size:32px;} .s-dur .h{font-size:13.5px;} .s-now{font-size:16px;}
   }
@@ -1176,11 +1184,10 @@
   </div>
 </div>
 
-<!-- SOUNDS (1.11.0)
-     Rain, ocean, brown noise and white noise, for 10 minutes to 10 hours.
-     Each one is made on the phone and played through media elements, so it
-     carries on with the screen off. Nothing ships as a file, nothing is
-     downloaded and nothing is recorded. -->
+<!-- SOUNDS (1.11.0; real recordings since 1.13.0)
+     Rain, water, nature, cozy rooms and three noises, for 10 minutes to 10
+     hours. The recordings ship in www/sounds/; the noises are made on the
+     phone. Nothing is downloaded and nothing is recorded. -->
 <div class="view" id="v-sounds">
   <div class="editor-head">
     <button class="iconbtn back" id="sBack" type="button" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -1191,7 +1198,7 @@
     <div class="q">Pick a sound and how long you want it. It keeps going with the screen dark, and stops on its own.</div>
   </div>
   <div class="m-label">The sound</div>
-  <div class="s-list" id="sList" data-fill="min" data-fill-from="600"></div>
+  <div class="s-list" id="sList"></div>
   <div class="m-label">Play for</div>
   <div class="s-dur">
     <button class="iconbtn" id="sLess" type="button" aria-label="Five minutes less"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
@@ -1212,7 +1219,9 @@
   <button class="btn primary" id="sPlay" type="button">Play</button>
   <button class="btn ghost hidden" id="sOff" type="button">Stop</button>
   <div class="s-now" id="sNow"></div>
-  <div class="s-note">Made right here on your phone. Nothing is downloaded, and nothing leaves it.</div>
+  <div class="s-note">Real recordings, kept inside the app; the noises are made on your phone. Nothing is downloaded, and nothing leaves it.</div>
+  <!-- Required by CC BY 4.0 (SOUND-LICENSES.md): keep these names here. -->
+  <div class="s-credit" id="sCredit">Rain: “rain ambience” by alex36917. Ocean: “oceanwavescrushing” by Luftrum. Both CC BY 4.0, freesound.org, edited. Other recordings via Blanket and Moodist (CC0, public domain, Pixabay).</div>
 </div>
 
 <!-- JOURNAL (all entries) -->
@@ -1458,7 +1467,7 @@
     </div>
     <div class="go"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg></div>
   </div>
-  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.12.0</span></div>
+  <div style="text-align:center; margin-top:14px; font-size:11.5px; color:var(--faint); line-height:1.5;">Made with care by Honeywood, for Glitoris &middot; <span id="verLabel">v1.13.0</span></div>
 </div>
 
 <!-- TOAST -->
@@ -1468,7 +1477,7 @@
 (function(){
   "use strict";
   var $ = function(id){ return document.getElementById(id); };
-  var APP_VERSION = "1.12.0";
+  var APP_VERSION = "1.13.0";
 
   /* ============================================================
      BRAND LOGO (inline SVG used for header + lock + icon)
@@ -4098,12 +4107,19 @@
   }
 
   /* ============================================================
-     SOUNDS (1.11.0)
-     Rain, ocean, brown noise and white noise, for ten minutes to ten hours.
+     SOUNDS (1.11.0; recordings since 1.13.0)
+     Rain, water, nature, cozy rooms and three noises, for ten minutes to ten
+     hours.
 
-     Where the sound comes from: each one is synthesised on the phone from a
-     seeded generator, the first time it is chosen. No audio file ships with
-     the app and nothing is downloaded.
+     Where the sound comes from (1.13.0): every sound but the three noises is
+     a REAL FIELD RECORDING that ships inside the app (www/sounds/*.m4a), the
+     way ChordLoop's instruments are recorded instruments. Jonathan's verdict
+     on the generated rain and ocean was "too fake... too digital".
+     scripts/build-sounds.py cuts each recording to a seamless loop and
+     levels it; SOUND-LICENSES.md says where each one came from, and the CC BY
+     credits are on this screen. On the phone the native player decodes the
+     file once and loops it. Brown, pink and white noise are still made here
+     from a seeded generator. Nothing is downloaded.
 
      How it plays: through two media elements taking turns, not Web Audio.
      iOS stops Web Audio when the screen locks and silences it with the mute
@@ -4137,13 +4153,36 @@
      running and the screen offers to carry on.
      ============================================================ */
   var SND_SR=22050, SND_LEN=90, SND_FADE=6, SND_MIN=10, SND_MAX=600;
-  var SND_SEED={rain:0x51A7E01, ocean:0x0CEA4B2, brown:0xB20A4D3, white:0x7A11E55};
-  var SND_RMS ={rain:0.16, ocean:0.15, brown:0.24, white:0.125};
+  /* Only the three noises are made here. The rain and ocean generators of
+     1.11/1.12 were removed in 1.13.0: those are recordings now (see SND). */
+  var SND_SEED={brown:0xB20A4D3, white:0x7A11E55, pink:0x9177C31};
+  var SND_RMS ={brown:0.24, white:0.125, pink:0.16};
+  /* SND_FILEV names the decoded loop the phone keeps for a recording. Change
+     it whenever www/sounds/ is rebuilt, so an old loop is never played as new. */
+  var SND_FILEV="r1";
   var SND=[
-    {id:"rain",  nm:"Rain",        dsc:"Steady, on the roof.",                     ic:'<path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/><path d="M8 13v8"/><path d="M16 13v8"/><path d="M12 15v8"/>'},
-    {id:"ocean", nm:"Ocean",       dsc:"Waves coming in, going out.",              ic:'<path d="M2 7c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/><path d="M2 12c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/><path d="M2 17c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/>'},
-    {id:"brown", nm:"Brown noise", dsc:"Low and warm. A hum to sink into.",        ic:'<path d="M2 12c3-9 6-9 10 0s7 9 10 0"/>'},
-    {id:"white", nm:"White noise", dsc:"Bright and even. Covers everything else.", ic:'<path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 9v6"/><path d="M16 4v16"/><path d="M20 10v4"/>'}
+    {id:"rain", grp:"Rain", nm:"Rain", dsc:"Steady rain, recorded outside.", file:"sounds/rain.m4a", frames:5096448, ic:'<path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/><path d="M8 13v8"/><path d="M16 13v8"/><path d="M12 15v8"/>'},
+    {id:"lightrain", grp:"Rain", nm:"Light rain", dsc:"A soft shower that comes and goes.", file:"sounds/lightrain.m4a", frames:6173696, ic:'<path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"/><path d="M8 14v1"/><path d="M8 19v1"/><path d="M16 14v1"/><path d="M16 19v1"/><path d="M12 16v1"/><path d="M12 21v1"/>'},
+    {id:"storm", grp:"Rain", nm:"Thunderstorm", dsc:"Heavy rain, and thunder far off now and then.", file:"sounds/storm.m4a", frames:6614016, ic:'<path d="M6 16.33A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.97"/><path d="m13 12-3 5h4l-3 5"/>'},
+    {id:"window", grp:"Rain", nm:"Rain on the window", dsc:"Drops on the glass, from inside.", file:"sounds/window.m4a", frames:1106944, ic:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v18"/><path d="M4 12h16"/>'},
+    {id:"tent", grp:"Rain", nm:"Rain on a tent", dsc:"Close and patter-y. Camping weather.", file:"sounds/tent.m4a", frames:3244032, ic:'<path d="M3.5 21 14 3"/><path d="M20.5 21 10 3"/><path d="M15.5 21 12 15l-3.5 6"/><path d="M2 21h20"/>'},
+    {id:"ocean", grp:"Water", nm:"Ocean", dsc:"Real waves breaking on a beach.", file:"sounds/ocean.m4a", frames:4763648, ic:'<path d="M2 7c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/><path d="M2 12c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/><path d="M2 17c2.5-2 4.5-2 7 0s4.5 2 7 0 4.5-2 6 0"/>'},
+    {id:"stream", grp:"Water", nm:"Stream", dsc:"A small creek over stones.", file:"sounds/stream.m4a", frames:6020096, ic:'<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>'},
+    {id:"river", grp:"Water", nm:"River", dsc:"Wider and deeper. It just keeps going.", file:"sounds/river.m4a", frames:4604928, ic:'<path d="M2 10c2-2 4-2 6 0s4 2 6 0 4-2 8 0"/><path d="M2 16c2-2 4-2 6 0s4 2 6 0 4-2 8 0"/>'},
+    {id:"waterfall", grp:"Water", nm:"Waterfall", dsc:"A steady wall of white water.", file:"sounds/waterfall.m4a", frames:774144, ic:'<path d="M4 3h16"/><path d="M7 3v12"/><path d="M12 3v15"/><path d="M17 3v12"/><path d="M3 21c3-2 6-2 9 0s6 2 9 0"/>'},
+    {id:"forest", grp:"Nature", nm:"Forest birds", dsc:"Morning in the woods.", file:"sounds/forest.m4a", frames:5326848, ic:'<path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/><path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/>'},
+    {id:"night", grp:"Nature", nm:"Summer night", dsc:"Crickets, nothing else.", file:"sounds/night.m4a", frames:1777664, ic:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'},
+    {id:"wind", grp:"Nature", nm:"Wind", dsc:"Gusts that rise and settle.", file:"sounds/wind.m4a", frames:2796544, ic:'<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>'},
+    {id:"trees", grp:"Nature", nm:"Wind in the trees", dsc:"Leaves moving overhead.", file:"sounds/trees.m4a", frames:2097152, ic:'<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"/><path d="M7 16v6"/><path d="M13 19v3"/><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"/>'},
+    {id:"campfire", grp:"Nature", nm:"Campfire", dsc:"Crackling wood, up close.", file:"sounds/campfire.m4a", frames:5133312, ic:'<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>'},
+    {id:"jungle", grp:"Nature", nm:"Rainforest", dsc:"Warm, wet, alive.", file:"sounds/jungle.m4a", frames:6614016, ic:'<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>'},
+    {id:"fan", grp:"Cozy", nm:"Fan", dsc:"The hum that half the world sleeps to.", file:"sounds/fan.m4a", frames:484352, ic:'<path d="M10.83 16.38a6.08 6.08 0 0 1-8.62-7l5.41 1.45a6.08 6.08 0 0 1 7-8.62l-1.45 5.41a6.08 6.08 0 0 1 8.62 7l-5.41-1.45a6.08 6.08 0 0 1-7 8.62l1.45-5.41Z"/><path d="M12 12v.01"/>'},
+    {id:"train", grp:"Cozy", nm:"Night train", dsc:"Rails and a gentle rock.", file:"sounds/train.m4a", frames:2535424, ic:'<rect x="4" y="3" width="16" height="16" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><path d="M8 15h.01"/><path d="M16 15h.01"/>'},
+    {id:"cafe", grp:"Cozy", nm:"Café", dsc:"Low voices and cups. Nobody needs you.", file:"sounds/cafe.m4a", frames:6614016, ic:'<path d="M10 2v2"/><path d="M14 2v2"/><path d="M6 2v2"/><path d="M16 8a1 1 0 0 1 1 1v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1h14a4 4 0 1 1 0 8h-1"/>'},
+    {id:"purr", grp:"Cozy", nm:"Cat purring", dsc:"A cat on your chest. Close enough.", file:"sounds/purr.m4a", frames:1329152, ic:'<path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5"/><path d="M16 14v.5"/>'},
+    {id:"brown", grp:"Noise", nm:"Brown noise", dsc:"Low and warm. A hum to sink into.", ic:'<path d="M2 12c3-9 6-9 10 0s7 9 10 0"/>'},
+    {id:"pink", grp:"Noise", nm:"Pink noise", dsc:"Softer than white, brighter than brown.", ic:'<path d="M2 12c2-6 4-6 6 0s4 6 6 0 4-6 8 0"/>'},
+    {id:"white", grp:"Noise", nm:"White noise", dsc:"Bright and even. Covers everything else.", ic:'<path d="M4 10v4"/><path d="M8 6v12"/><path d="M12 9v6"/><path d="M16 4v16"/><path d="M20 10v4"/>'}
   ];
   /* The slider's stops: every 5 minutes to an hour, every 15 to three hours,
      every 30 after that. The two buttons beside the time move it by 5. */
@@ -4162,66 +4201,20 @@
     var out=new Float32Array(n), rnd=sndRng(SND_SEED[id]||1), TAU=2*Math.PI, i, w, k;
     if(id==="white"){
       for(i=0;i<n;i++) out[i]=rnd()*2-1;
-    } else if(id==="brown"){
+    } else if(id==="pink"){
+      /* Paul Kellet's refined filter: within half a dB of -3 dB an octave
+         across the audible range. Halfway between white and brown. */
+      var q0=0,q1=0,q2=0,q3=0,q4=0,q5=0,q6=0;
+      for(i=0;i<n;i++){ w=rnd()*2-1;
+        q0=0.99886*q0+w*0.0555179; q1=0.99332*q1+w*0.0750759; q2=0.96900*q2+w*0.1538520;
+        q3=0.86650*q3+w*0.3104856; q4=0.55000*q4+w*0.5329522; q5=-0.7616*q5-w*0.0168980;
+        out[i]=q0+q1+q2+q3+q4+q5+q6+w*0.5362; q6=w*0.115926; }
+    } else {
+      /* brown, and anything unknown */
       /* White noise through a leaky integrator: flat to about 100 Hz, then
          falling 6 dB an octave. The second step takes out DC and sub-bass. */
       var b=0, bx=0, by=0;
       for(i=0;i<n;i++){ w=rnd()*2-1; b=(b+0.031*w)/1.031; by=b-bx+0.995*by; bx=b; out[i]=by; }
-    } else if(id==="rain"){
-      /* Three layers: a steady hiss (pink noise with the lows taken out), a
-         crowd of drops (each a very short ring at its own pitch), and a low
-         body underneath, the way a roof sounds from inside. */
-      var p0=0, p1=0, p2=0, hx=0, hy=0, body=0, dx=0, dy=0, g=1, K=12,
-          c1=new Float64Array(K), c2=new Float64Array(K), s1=new Float64Array(K), s2=new Float64Array(K), life=new Int32Array(K),
-          next=0, alive=0, ph1=rnd()*TAU, ph2=rnd()*TAU, ph3=rnd()*TAU;
-      for(i=0;i<n;i++){
-        w=rnd()*2-1;
-        p0=0.99765*p0+w*0.0990460; p1=0.96300*p1+w*0.2965164; p2=0.57000*p2+w*1.0526913;
-        var pink=p0+p1+p2+w*0.1848;
-        hy=0.834*(hy+pink-hx); hx=pink;
-        if((i&255)===0){ var t=i/sr; g=1+0.13*Math.sin(TAU*t/9.7+ph1)+0.09*Math.sin(TAU*t/23.3+ph2)+0.05*Math.sin(TAU*t/4.1+ph3); }
-        var s=hy*0.17*g;
-        if(i>=next){
-          next=i+1+Math.floor(-Math.log(1-rnd())*sr/(250*g));
-          var u=rnd(), f, cyc, amp;
-          if(u<0.86){ f=2000*Math.pow(3.4, rnd()); cyc=0.8+rnd(); amp=0.10+0.42*rnd(); }                          /* the crowd */
-          else if(u<0.985){ f=750*Math.pow(4.4, rnd()); cyc=1.4+1.9*rnd(); var a3=rnd(); amp=0.30+1.10*a3*a3*a3; }  /* drops you can pick out */
-          else { f=240*Math.pow(3.1, rnd()); cyc=1.8+2.6*rnd(); amp=0.45+0.55*rnd(); }                             /* the heavy ones */
-          if(rnd()<0.5) amp=-amp;
-          var om=TAU*f/sr, tau=cyc/f, r=Math.exp(-1/(tau*sr)), v=0, best=1e9;
-          for(k=0;k<K;k++){ if(life[k]<best){ best=life[k]; v=k; } }
-          c1[v]=2*r*Math.cos(om); c2[v]=r*r; s1[v]=0; s2[v]=-amp*Math.sin(om)/r; life[v]=Math.ceil(6.9*tau*sr); alive=K;
-        }
-        if(alive){
-          alive=0;
-          for(k=0;k<K;k++){ if(life[k]>0){ var y=c1[k]*s1[k]-c2[k]*s2[k]; s2[k]=s1[k]; s1[k]=y; s+=y; life[k]--; alive++; } }
-        }
-        body=(body+0.02*w)/1.02; dy=body-dx+0.995*dy; dx=body;
-        out[i]=s+dy*1.5;
-      }
-    } else {
-      /* Ocean: a swell that never quite repeats lifts a low roar and opens it
-         up as each wave comes in; the hiss of foam trails after it; and a
-         distant surf sits underneath so the lulls are never silent. */
-      var o1=rnd()*TAU, o2=rnd()*TAU, o3=rnd()*TAU, E=0, F=0, al=0.05, gR=0, gF=0,
-          l1=0, l2=0, fl=0, fh=0, far=0, far2=0, deep=0,
-          BL=64, ka=1-Math.exp(-BL/(0.45*sr)), kr=1-Math.exp(-BL/(2.1*sr)), kfa=1-Math.exp(-BL/(0.9*sr)), kfr=1-Math.exp(-BL/(3.8*sr));
-      for(i=0;i<n;i++){
-        if((i&63)===0){
-          var tt=i/sr, sw=0.5+0.27*Math.cos(TAU*tt/11.3+o1)+0.15*Math.cos(TAU*tt/7.1+o2)+0.08*Math.cos(TAU*tt/17.9+o3);
-          if(sw<0) sw=0;
-          var e=Math.pow(sw, 2.0);
-          E+=(e-E)*(e>E?ka:kr); F+=(E-F)*(E>F?kfa:kfr);
-          al=1-Math.exp(-TAU*(220+3900*Math.pow(E,1.25))/sr);
-          gR=0.30+1.75*E; gF=0.06+1.55*Math.pow(F,1.15);
-        }
-        w=rnd()*2-1;
-        l1+=al*(w-l1); l2+=al*(l1-l2);
-        fl+=0.47*(w-fl); fh+=0.72*((w-fl)-fh);
-        far+=0.11*(w-far); far2+=0.11*(far-far2);
-        deep=(deep+0.02*w)/1.02;
-        out[i]=l2*gR*2.2+fh*gF+far2*1.15+deep*1.9;
-      }
     }
     return sndLevel(out, SND_RMS[id]||0.1);
   }
@@ -4259,6 +4252,7 @@
   function sndUrl(ab){ return URL.createObjectURL(new Blob([ab], {type:"audio/wav"})); }
   function sndFree(u){ if(u){ try{ URL.revokeObjectURL(u); }catch(e){} } }
   function sndLoad(id){
+    if(sndDef(id).file) return "";                 /* a recording: nothing to make */
     if(sndBufId===id && sndLoop) return sndLoop;
     try{
       var n=SND_LEN*SND_SR, buf=sndMake(id, n, SND_SR), url=sndUrl(sndWav(buf, n, SND_SR, SND_FADE*SND_SR, SND_FADE*SND_SR, false));
@@ -4297,7 +4291,7 @@
     }
     return sndEls[i];
   }
-  function sndSet(i, url){ var el=sndEl(i); if(sndSrc[i]!==url){ el.src=url; sndSrc[i]=url; } el.muted=false; return el; }
+  function sndSet(i, url){ var el=sndEl(i); if(sndSrc[i]!==url){ el.src=url; sndSrc[i]=url; } el.muted=false; el.loop=false; try{ el.volume=1; }catch(e){} return el; }
   function sndGo(el){ try{ var p=el.play(); if(p && p.catch) p.catch(function(){}); return p; }catch(e){ return null; } }
   function sndHalt(){ for(var i=0;i<2;i++){ if(sndEls[i]){ try{ sndEls[i].pause(); }catch(e){} } } }
 
@@ -4332,10 +4326,14 @@
     sndRun=r;
     if(!sndTimer) sndTimer=setInterval(sndTick, 500);
     sndPaint();
-    var go=function(){ return Promise.resolve(n.start({id:id, v:SND_NATV, endsAt:r.endsAt})); },
+    var def=sndDef(id),
+        /* A recording goes by its file: the phone decodes it the first time
+           and keeps the loop. A noise is made here and handed over. */
+        go=function(){ return Promise.resolve(n.start(def.file ? {id:id, v:SND_FILEV, endsAt:r.endsAt, src:def.file, frames:def.frames}
+                                                              : {id:id, v:SND_NATV, endsAt:r.endsAt})); },
         fail=function(){ if(sndRun===r){ sndStop(false); toast("Couldn’t start the sound"); } };
     go().then(function(res){
-      if((res && res.ok) || sndRun!==r) return res;
+      if((res && res.ok) || sndRun!==r || def.file) return res;
       var data=sndNatData(id); if(!data) return res;
       return Promise.resolve(n.store({id:id, v:SND_NATV, data:data})).then(function(){ return sndRun===r ? go() : null; });
     }).then(function(res){
@@ -4381,8 +4379,29 @@
   /* Start `id`, to end at `endsAt`. This must run inside a tap: starting both
      players here is what lets each start again later on its own, behind a
      locked screen. */
+  /* A recording in a browser (never on the phone): one element loops the
+     file, and the volume falls over the last twenty seconds. */
+  function sndFileStart(def, endsAt){
+    sndHalt(); sndNote="";
+    var r={id:def.id, endsAt:endsAt, from:Date.now(), cur:0, last:false, held:false, file:true};
+    sndRun=r;
+    var el=sndSet(0, def.file); el.loop=true; try{ el.currentTime=0; }catch(e){}
+    var p=sndGo(el);
+    if(p && p.catch) p.catch(function(){ if(sndRun===r && el.paused){ sndStop(false); toast("Couldn’t start the sound"); } });
+    if(!sndTimer) sndTimer=setInterval(sndTick, 500);
+    sndSession(); sndPaint();
+    return true;
+  }
+  function sndFileTick(r){
+    var el=sndEl(0), left=(r.endsAt-Date.now())/1000, held=!!el.paused;
+    if(held!==r.held){ r.held=held; sndPosition(); }
+    if(left<=0){ sndStop(true); return; }
+    try{ var v=Math.max(0, Math.min(1, left/20)); if(Math.abs(el.volume-v)>0.01) el.volume=v; }catch(e){}
+    sndPaint();
+  }
   function sndStart(id, endsAt){
     var nat=sndNat(); if(nat) return sndNatStart(nat, id, endsAt);
+    var def=sndDef(id); if(def.file) return sndFileStart(def, endsAt);
     sndHalt(); sndNote="";
     var url=sndLoad(id);
     if(!url){ sndStop(false); toast("That sound couldn’t be made here"); return false; }
@@ -4419,6 +4438,7 @@
   function sndTick(){
     var r=sndRun; if(!r) return;
     if(r.nat){ sndNatTick(r); return; }
+    if(r.file){ sndFileTick(r); return; }
     var el=sndEl(r.cur), left=(r.endsAt-Date.now())/1000;
     if(el.ended){ sndEnded(r.cur); return; }
     var held=!!el.paused;
@@ -4468,7 +4488,7 @@
   function sndPaint(){
     var r=sndRun, id=r?r.id:sndPick(), min=sndMinutes(), nm=sndDef(id).nm,
         left=r?Math.max(0,(r.endsAt-Date.now())/1000):0;
-    sndTx("soundsSub", !r ? "Rain, waves, soft noise to rest in" : nm+" · "+(r.held?"paused":sndLeftText(left)));
+    sndTx("soundsSub", !r ? "Rain, ocean, forest, storms and soft noise" : nm+" · "+(r.held?"paused":sndLeftText(left)));
     if(!$("v-sounds").classList.contains("active")) return;
     $("sList").querySelectorAll(".s-opt").forEach(function(b){ sndAt(b, "aria-pressed", b.dataset.snd===id?"true":"false"); });
     sndTx("sDurTx", sndDurText(min));
@@ -4508,7 +4528,7 @@
      answers at once. If Play comes first, it is made inside that tap. */
   function sndWarm(){
     if(sndWarmT) clearTimeout(sndWarmT);
-    sndWarmT=setTimeout(function(){ sndWarmT=null; if(sndNat()) return; if(!sndRun && $("v-sounds").classList.contains("active")) sndLoad(sndPick()); }, 450);
+    sndWarmT=setTimeout(function(){ sndWarmT=null; if(sndNat() || sndDef(sndPick()).file) return; if(!sndRun && $("v-sounds").classList.contains("active")) sndLoad(sndPick()); }, 450);
   }
   function sndToggle(){
     var r=sndRun; haptic(10);
@@ -4521,8 +4541,9 @@
      it sits under the Morning card rather than between it and the tiles. */
   function sndHome(){ var home=$("v-home"); home.insertBefore($("cardSounds"), home.querySelector(".sechead")); sndPaint(); }
   function buildSounds(){
-    var list=$("sList");
+    var list=$("sList"), grp="";
     SND.forEach(function(sd){
+      if(sd.grp!==grp){ grp=sd.grp; var h=document.createElement("div"); h.className="s-grp"; h.textContent=grp; list.appendChild(h); }
       var b=document.createElement("button"); b.type="button"; b.className="s-opt"; b.dataset.snd=sd.id; b.setAttribute("aria-pressed","false");
       b.innerHTML='<span class="ic">'+mSvg(sd.ic)+'</span><span class="tx"><span class="nm">'+sd.nm+'</span><span class="dsc">'+escapeHtml(sd.dsc)+'</span></span><span class="ck">'+M_CHECK+'</span>';
       b.addEventListener("click", function(){ sndChoose(sd.id); });

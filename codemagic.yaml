@@ -112,6 +112,12 @@ workflows:
           else
             echo "NOTE: $CFG has no class list to check (format changed?) — the SPM check above stands alone."
           fi
+          # 1.13.0 — the recordings must be in the app bundle, or every
+          # recorded sound fails to start on the phone.
+          N=$(ls ios/App/App/public/sounds/*.m4a 2>/dev/null | wc -l | tr -d ' ')
+          WANT=$(python3 -c "import json;print(len(json.load(open('www/sounds/manifest.json'))))")
+          [ "$N" = "$WANT" ] || { echo "BLOCKED: $N of $WANT recordings are in ios/App/App/public/sounds"; exit 1; }
+          echo "OK — all $N recordings are in the app bundle."
           echo "OK — the native Sounds player is present, loops by itself, and only plays."
       - name: Verify transcription is IN, live dictation is OUT, and list what compiled
         script: |
@@ -485,6 +491,8 @@ workflows:
           # sequence keeps rising across the change.)
           NEXT="$(date -u +%Y%m%d%H%M)"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" ios/App/App/Info.plist
+          # 1.13.0 — Sounds are real recordings (www/sounds, decoded natively);
+          # the generated rain and ocean are gone. No change to background audio.
           # 1.12.0 — the screens fill the iPad: the page being written on
           # grows to the bottom edge and stays above the keyboard (no native change).
           # 1.11.1 — Sounds are played by the app's own native player
@@ -503,7 +511,7 @@ workflows:
           # Earlier versions are separate records in App Store Connect and are
           # NOT touched by this build: this lane publishes to TestFlight only
           # (see the review-submit toggle at the bottom, deliberately off).
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.12.0" ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.12.0" ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.13.0" ios/App/App/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string 1.13.0" ios/App/App/Info.plist
 
           # Read BOTH values back out of the plist. An unexpanded variable or a
           # silent PlistBuddy no-op would otherwise ship a colliding build that
@@ -515,7 +523,7 @@ workflows:
             [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
             *) echo "BLOCKED: CFBundleVersion '$GOT_B' is not a 12-digit stamp."; exit 1;;
           esac
-          [ "$GOT_V" = "1.12.0" ] || { echo "BLOCKED: version string is '$GOT_V', expected 1.12.0"; exit 1; }
+          [ "$GOT_V" = "1.13.0" ] || { echo "BLOCKED: version string is '$GOT_V', expected 1.13.0"; exit 1; }
       - name: Set up code signing — apply the stored profile + the ONE shared cert (no mint, no revoke)
         script: |
           security find-identity -v -p codesigning || true

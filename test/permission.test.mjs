@@ -707,10 +707,10 @@ ok("iPad two-column layout no longer positions a .bigcard row",
 ok("the tiles still occupy the iPad's left column", /#v-home \.modes\s*\{grid-column:1/.test(html));
 
 section("32) v1.8.0 — made for iPad and the iPhone Duo");
-ok("version is 1.12.0 everywhere it must agree",
-   /APP_VERSION = "1\.12\.0"/.test(html) && />v1\.12\.0</.test(html) &&
-   /CFBundleShortVersionString 1\.12\.0/.test(cm) && /expected 1\.12\.0/.test(cm) &&
-   /"version": "1\.12\.0"/.test(pkgRaw));
+ok("version is 1.13.0 everywhere it must agree",
+   /APP_VERSION = "1\.13\.0"/.test(html) && />v1\.13\.0</.test(html) &&
+   /CFBundleShortVersionString 1\.13\.0/.test(cm) && /expected 1\.13\.0/.test(cm) &&
+   /"version": "1\.13\.0"/.test(pkgRaw));
 ok("build sets TARGETED_DEVICE_FAMILY \"1,2\" and reads it back",
    /TARGETED_DEVICE_FAMILY = "1,2";/.test(cm) && /is not \\"1,2\\" everywhere/.test(cm));
 ok("build sets UIDeviceFamily [1,2] and asserts it",
@@ -932,7 +932,7 @@ ok("the TestFlight lane is pinned to Xcode 27 or later, not `latest`",
 
 section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes to ten hours");
 {
-  const sStart = html.indexOf("     SOUNDS (1.11.0)\n     Rain, ocean");
+  const sStart = html.indexOf("     SOUNDS (1.11.0; recordings since 1.13.0)");
   const sndAll = html.slice(sStart, html.indexOf("     SETTINGS SHEET\n     =====", sStart));
   const sndCode = stripComments(sndAll);
   const sndView = html.slice(html.indexOf('<div class="view" id="v-sounds">'), html.indexOf("<!-- JOURNAL (all entries) -->"));
@@ -957,8 +957,11 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
      (html.match(/id="v-sounds"/g) || []).length === 1 && /id="sBack" type="button" aria-label="Back"/.test(sndView) && /<div class="ttl serif">Sounds<\/div>/.test(sndView));
   ok("the screen is built at boot", /buildKnow\(\); buildSounds\(\); initReminders\(\);/.test(html));
 
-  ok("four sounds, in order: rain, ocean, brown noise, white noise",
-     S.SND.map((x) => x.id).join(",") === "rain,ocean,brown,white" && S.SND.map((x) => x.nm).join("|") === "Rain|Ocean|Brown noise|White noise");
+  /* 1.13.0: four sounds became twenty-two, in five groups; only the three
+     noises are generated (GEN), the rest are recordings (section 41). */
+  const GEN = S.SND.filter((x) => !x.file);
+  ok("the noises are brown, pink and white, in that order, at the end of the list",
+     GEN.map((x) => x.id).join(",") === "brown,pink,white" && S.SND.slice(-3).every((x) => !x.file) && GEN.every((x) => x.grp === "Noise"));
   ok("each sound says what it is in a few plain words",
      S.SND.every((x) => x.dsc.length > 8 && x.dsc.length < 48 && /\.$/.test(x.dsc)) && !/pleasure|desire|intimate|sexy|naughty/i.test(sndAll + sndView));
 
@@ -997,22 +1000,20 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
     return { rms: Math.sqrt(q / x.length), bright: dq / q, kurt: m4 / (va * va), peak, bad, mean, range: Math.max(...win) - Math.min(...win) };
   };
   const made = {}, st = {};
-  for (const x of S.SND) { made[x.id] = S.sndMake(x.id, 40 * sr, sr); st[x.id] = stat(made[x.id]); }
-  ok("every sound is made of real numbers and never clips",
-     S.SND.every((x) => st[x.id].bad === 0 && st[x.id].peak <= 1), JSON.stringify(st));
-  ok("each sound comes out at its own set loudness, with no DC",
-     S.SND.every((x) => Math.abs(20 * Math.log10(st[x.id].rms / S.SND_RMS[x.id])) < 0.3 && Math.abs(st[x.id].mean) < 0.002), JSON.stringify(st));
-  ok("the same sound is the same every time (a seeded generator, not Math.random)",
-     S.SND.every((x) => { const again = S.sndMake(x.id, 2 * sr, sr), first = S.sndMake(x.id, 2 * sr, sr); return again.every((v, i) => v === first[i]); }) &&
+  for (const x of GEN) { made[x.id] = S.sndMake(x.id, 40 * sr, sr); st[x.id] = stat(made[x.id]); }
+  ok("every noise is made of real numbers and never clips",
+     GEN.every((x) => st[x.id].bad === 0 && st[x.id].peak <= 1), JSON.stringify(st));
+  ok("each noise comes out at its own set loudness, with no DC",
+     GEN.every((x) => Math.abs(20 * Math.log10(st[x.id].rms / S.SND_RMS[x.id])) < 0.3 && Math.abs(st[x.id].mean) < 0.002), JSON.stringify(st));
+  ok("the same noise is the same every time (a seeded generator, not Math.random)",
+     GEN.every((x) => { const again = S.sndMake(x.id, 2 * sr, sr), first = S.sndMake(x.id, 2 * sr, sr); return again.every((v, i) => v === first[i]); }) &&
      !/Math\.random/.test(sndCode));
   ok("white noise is bright and brown noise is low",
      st.white.bright > 1.8 && st.brown.bright < 0.15, `white ${st.white.bright} brown ${st.brown.bright}`);
-  ok("rain and ocean sit between them, each with its own colour",
-     st.rain.bright > 0.4 && st.rain.bright < 1.2 && st.ocean.bright > 0.2 && st.ocean.bright < 1.0 && Math.abs(st.rain.bright - st.ocean.bright) > 0.08,
-     `rain ${st.rain.bright} ocean ${st.ocean.bright}`);
-  ok("white and brown noise hold steady; the ocean comes and goes",
-     st.white.range < 0.5 && st.brown.range < 3 && st.ocean.range > 6, `white ${st.white.range} brown ${st.brown.range} ocean ${st.ocean.range}`);
-  ok("rain has drops you can pick out, not only hiss", st.rain.kurt > 3.4 && st.white.kurt < 2.2, `rain ${st.rain.kurt}`);
+  ok("pink noise sits between them", st.pink.bright > st.brown.bright * 2 && st.pink.bright < st.white.bright / 2, `pink ${st.pink.bright}`);
+  ok("all three noises hold steady", st.white.range < 0.5 && st.brown.range < 3 && st.pink.range < 2,
+     `white ${st.white.range} brown ${st.brown.range} pink ${st.pink.range}`);
+  ok("the synthesised rain and ocean are gone from the code", !/id==="rain"|id==="ocean"/.test(sndCode));
 
   /* ---- the pieces the players are given ---- */
   const F = S.SND_FADE * sr, nLoop = S.SND_LEN * sr;
@@ -1038,7 +1039,7 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
      Math.abs(smp(soft, ones.length - 4 * sr) - 0.5) < 0.01 && Math.abs(smp(soft, ones.length - 1)) < 0.0001 &&
      /sndWav\(sndBuf, Math\.round\(sec\*SND_SR\), SND_SR, SND_FADE\*SND_SR, Math\.min\(20, sec\/2\)\*SND_SR, true\)/.test(sndCode));
   ok("an ending is exactly as long as the time that is left", (() => {
-    const t = new DataView(S.sndWav(made.rain, Math.round(12.5 * sr), sr, F, 6.25 * sr, true));
+    const t = new DataView(S.sndWav(made.brown, Math.round(12.5 * sr), sr, F, 6.25 * sr, true));
     return t.byteLength === 44 + Math.round(12.5 * sr) * 2 && smp(t, 0) === 0 && Math.abs(smp(t, Math.round(12.5 * sr) - 1)) < 0.001; })());
   ok("a piece never reads past the sound it was cut from",
      S.sndWav(ones, ones.length * 3, sr, F, F, false).byteLength === 44 + ones.length * 2 && S.sndWav(ones, 0, sr, F, F, false).byteLength === 44);
@@ -1048,14 +1049,19 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
   ok("sounds play through media elements, not Web Audio (which iOS stops behind a locked screen)",
      /var el=new Audio\(\)/.test(sndCode) && /new Blob\(\[ab\], \{type:"audio\/wav"\}\)/.test(sndCode) &&
      !/AudioContext|createOscillator|createBufferSource|webkitAudio|AudioWorklet/.test(sndCode));
-  ok("nothing loops by itself: every piece ends, and the next one is started",
-     !/\.loop\s*=|setAttribute\("loop"/.test(sndCode) && /el\.addEventListener\("ended", function\(\)\{ sndEnded\(i\); \}\)/.test(sndCode));
-  ok("no code tries to set a media element's volume (iOS ignores it): the fades are in the samples", !/\.volume\s*=/.test(sndCode));
+  /* 1.13.0: the one exception is a RECORDING in a browser (never on the
+     phone, where the native player does it): sndFileStart loops one element. */
+  const fileSrc = sliceTo(sndCode, "  function sndFileStart(def, endsAt){", "  function sndStart(id, endsAt){");
+  const noFile = sndCode.replace(fileSrc, "");
+  ok("a generated sound never loops by itself: every piece ends, and the next one is started",
+     !!fileSrc && !/\.loop\s*=\s*true|setAttribute\("loop"/.test(noFile) && /el\.addEventListener\("ended", function\(\)\{ sndEnded\(i\); \}\)/.test(sndCode));
+  ok("a generated sound's fades are in the samples: volume is only reset to 1, except on a browser recording",
+     (noFile.match(/\.volume\s*=/g) || []).length === 1 && /try\{ el\.volume=1; \}catch\(e\)\{\}/.test(noFile));
   ok("the timer is an end time, not a counter",
      /sndStart\(sndPick\(\), Date\.now\(\)\+sndMinutes\(\)\*60000\)/.test(sndCode) && /left=\(r\.endsAt-Date\.now\(\)\)\/1000/.test(sndCode));
   ok("both players are started inside the Play tap, the second one silently",
      /var a=sndSet\(0, url\);[\s\S]{0,80}?var p=sndGo\(a\);/.test(sndCode) && /var b=sndSet\(1, url\);\s*try\{ b\.muted=true; var q=b\.play\(\)/.test(sndCode));
-  ok("a player taking its turn is always unmuted first", /function sndSet\(i, url\)\{[^}]*\} el\.muted=false; return el; \}/.test(sndCode));
+  ok("a player taking its turn is always unmuted, and never left looping", /function sndSet\(i, url\)\{[^}]*\} el\.muted=false; el\.loop=false;/.test(sndCode));
   const tickSrc = sliceTo(sndCode, "  function sndTick(){", "  function sndEnded(i){");
   ok("a pause from outside is noticed, never answered with a pause of our own (iOS would then not resume it after a call)",
      !!tickSrc && /var held=!!el\.paused;/.test(tickSrc) && !/\.pause\(|sndHalt\(/.test(tickSrc));
@@ -1086,15 +1092,16 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
 
   /* ---- nothing shipped, nothing fetched ---- */
   const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
-  ok("no audio file ships with the app",
-     walk(path.join(ROOT, "www")).filter((f) => /\.(mp3|m4a|wav|ogg|aac|caf|flac)$/i.test(f)).length === 0 && !/src=["'][^"']+\.(mp3|m4a|wav|ogg|aac)/i.test(html));
+  const shipped = walk(path.join(ROOT, "www")).filter((f) => /\.(mp3|m4a|wav|ogg|aac|caf|flac)$/i.test(f)).map((f) => path.relative(path.join(ROOT, "www"), f)).sort();
+  ok("the only audio that ships is the recordings in www/sounds, one per recorded sound (1.13.0)",
+     shipped.join(",") === S.SND.filter((x) => x.file).map((x) => x.file).sort().join(",") && !/src=["'][^"']+\.(mp3|m4a|wav|ogg|aac)/i.test(html), shipped.join(","));
   ok("Sounds make no network request", !/fetch\(|XMLHttpRequest|sendBeacon|WebSocket\(|https?:\/\//.test(sndCode));
-  ok("the screen says so, in one line", /Made right here on your phone\. Nothing is downloaded, and nothing leaves it\./.test(sndView));
+  ok("the screen says so, in one line", /Real recordings, kept inside the app; the noises are made on your phone\. Nothing is downloaded, and nothing leaves it\./.test(sndView));
   ok("every control on the screen is a real button or the slider",
      !/<(div|span|a)\b[^>]*(onclick|role="button"|tabindex)/.test(sndView) && (sndView.match(/<button\b/g) || []).length === 11 && (sndView.match(/<input\b/g) || []).length === 1);
 
   /* ---- the build ---- */
-  ok("the build's read-back names the current version", /expected 1\.12\.0/.test(cm));
+  ok("the build's read-back names the current version", /expected 1\.13\.0/.test(cm));
   ok("the build declares the audio background mode, so the sound survives the lock screen",
      /Delete :UIBackgroundModes/.test(cm) && /Add :UIBackgroundModes array/.test(cm) && /Add :UIBackgroundModes:0 string audio/.test(cm));
   ok("and it is the only background mode", (cm.match(/Add :UIBackgroundModes:\d+ string/g) || []).length === 1);
@@ -1108,7 +1115,7 @@ section("37) v1.11.0 — Sounds: rain, ocean, brown and white noise, ten minutes
 
 section("38) v1.11.1 — on the phone, Sounds play through the app's own native player");
 {
-  const sStart = html.indexOf("     SOUNDS (1.11.0)\n     Rain, ocean");
+  const sStart = html.indexOf("     SOUNDS (1.11.0; recordings since 1.13.0)");
   const sndCode = stripComments(html.slice(sStart, html.indexOf("     SETTINGS SHEET\n     =====", sStart)));
   const swiftPath = path.join(ROOT, "native/permission-sounds/ios/Sources/PermissionSoundsPlugin/PermissionSoundsPlugin.swift");
   const swiftRaw = fs.existsSync(swiftPath) ? fs.readFileSync(swiftPath, "utf8") : "";
@@ -1133,7 +1140,7 @@ section("38) v1.11.1 — on the phone, Sounds play through the app's own native 
       const a = S.sndSeam(one, n, f)[j], b = S.sndSeam(two, n, f)[j]; worst = Math.max(worst, Math.abs(a * a + b * b - 1));
     }
     return worst < 1e-6; })());
-  for (const x of S.SND) {
+  for (const x of S.SND.filter((y) => !y.file)) {
     const src = S.sndMake(x.id, n + f, sr), lp = S.sndSeam(src, n, f);
     const rms = (a, z) => { let q = 0; for (let i = a; i < z; i++) q += lp[i] * lp[i]; return Math.sqrt(q / (z - a)); };
     let mean = 0; for (let i = 1; i < n; i++) mean += Math.abs(lp[i] - lp[i - 1]); mean /= n;
@@ -1152,13 +1159,13 @@ section("38) v1.11.1 — on the phone, Sounds play through the app's own native 
      /function sndStart\(id, endsAt\)\{\s*var nat=sndNat\(\); if\(nat\) return sndNatStart\(nat, id, endsAt\);/.test(sndCode));
   const natStart = sliceTo(sndCode, "  function sndNatStart(n, id, endsAt){", "  function sndNatEnd(r){");
   ok("a native start never touches the page's own players or the lock-screen session",
-     !!natStart && !/sndSet\(|sndGo\(|sndSession\(|new Audio/.test(natStart) && /n\.start\(\{id:id, v:SND_NATV, endsAt:r\.endsAt\}\)/.test(natStart));
+     !!natStart && !/sndSet\(|sndGo\(|sndSession\(|new Audio/.test(natStart) && /: \{id:id, v:SND_NATV, endsAt:r\.endsAt\}\)\); \}/.test(natStart));
   ok("a missing loop is made and handed over once, then asked for again",
      /var data=sndNatData\(id\); if\(!data\) return res;\s*return Promise\.resolve\(n\.store\(\{id:id, v:SND_NATV, data:data\}\)\)\.then\(function\(\)\{ return sndRun===r \? go\(\) : null; \}\);/.test(natStart));
   ok("Stop pressed while it was starting still stops the phone", /else if\(!sndRun\)\{ try\{ n\.stop\(\); \}catch\(e\)\{\} \}/.test(natStart));
   const tick38 = sliceTo(sndCode, "  function sndTick(){", "  function sndEnded(i){");
   ok("the page's turn-taking is skipped entirely for a native run", /var r=sndRun; if\(!r\) return;\s*if\(r\.nat\)\{ sndNatTick\(r\); return; \}/.test(tick38));
-  const natTick = sliceTo(sndCode, "  function sndNatTick(r){", "  function sndStart(id, endsAt){");
+  const natTick = sliceTo(sndCode, "  function sndNatTick(r){", "  function sndFileStart(def, endsAt){");
   ok("the page never ends a native sound early: it only clears up once the time is past",
      !!natTick && /if\(r\.held \? left<=0 : left<=-2\)\{ sndStop\(true\); return; \}/.test(natTick) && (natTick.match(/sndStop\(/g) || []).length === 1);
   ok("every way of stopping reaches the phone", /if\(was && was\.nat\)\{ var nat=sndNat\(\); if\(nat\)\{ try\{ var q=nat\.stop\(\);/.test(sndCode));
@@ -1166,7 +1173,7 @@ section("38) v1.11.1 — on the phone, Sounds play through the app's own native 
   ok("the page listens for the phone's state, and picks up a sound already playing when it loads",
      /nat\.addListener\("state", function\(s\)\{ sndNatState\(s, false\); \}\)/.test(sndCode) && /sndNatSync\(true\);/.test(sndCode) &&
      /else if\(!r && adopt && s\.endsAt>Date\.now\(\)\)/.test(sndCode));
-  ok("the web sound is not built for nothing on the phone", /sndWarmT=null; if\(sndNat\(\)\) return;/.test(sndCode));
+  ok("the web sound is not built for nothing on the phone", /sndWarmT=null; if\(sndNat\(\) \|\| sndDef\(sndPick\(\)\)\.file\) return;/.test(sndCode));
 
   /* ---- the player itself ---- */
   ok("the plugin exists, with its own Package.swift (cap sync silently drops a plugin without one)",
@@ -1206,8 +1213,10 @@ section("39) v1.12.0 — the screens fill the iPad; the page being written on re
   const code = stripComments(html);
   for (const id of ["tArea", "vTranscript", "mAffirm", "mNote", "mWrite"])
     ok(`${id} is marked to grow to the bottom of the screen`, new RegExp('<textarea id="' + id + '"[^>]*data-fill="height"').test(html));
-  ok("the Sounds rows share the spare height on a tablet, with no ceiling",
-     /<div class="s-list" id="sList" data-fill="min" data-fill-from="600"><\/div>/.test(html) && /\.s-list \.s-opt\{flex:1 0 auto;/.test(css));
+  /* 1.13.0 replaced the four tall rows with tiles (22 sounds), so the list no longer grows to fill. */
+  ok("the Sounds list is tiles, three across on a tablet and four on a wide screen, with Play kept in reach",
+     /<div class="s-list" id="sList"><\/div>/.test(html) && /\.s-list\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/.test(css) &&
+     /\.s-list\{grid-template-columns:repeat\(4,minmax\(0,1fr\)\);\}/.test(css) && /#v-sounds #sPlay\{position:sticky;/.test(css));
   ok("Morning and Sounds are no longer a 620pt column", !/#v-morning\{max-width:620px/.test(css) && !/#v-sounds\{max-width:620px/.test(css));
   ok("the editors are no longer capped at 820pt on a tablet", !/#v-text, #v-voice, #v-entry\{max-width:820px/.test(css));
   ok("landscape Write has no fixed height formula or 620pt ceiling left to fight the sizing",
@@ -1242,6 +1251,68 @@ section("40) the build installs the Capacitor it was tested with");
   const loose = Object.keys(all).filter((k) => /^(@capacitor|@capgo|@capacitor-community|capacitor-)/.test(k) && /^(latest|\*|x|)$/i.test(String(all[k]).trim()));
   ok("no Capacitor package is installed as \"latest\" (a new major would land unannounced)", loose.length === 0, loose.join(", "));
   ok("Capacitor core, iOS and CLI are on the same 8.x major", ["@capacitor/core", "@capacitor/ios", "@capacitor/cli"].every((k) => /^\^8\./.test(all[k] || "")));
+}
+
+section("41) v1.13.0 — Sounds are real recordings, many more of them, in groups");
+{
+  const sStart = html.indexOf("     SOUNDS (1.11.0; recordings since 1.13.0)");
+  const sndCode = stripComments(html.slice(sStart, html.indexOf("     SETTINGS SHEET\n     =====", sStart)));
+  const sndView = html.slice(html.indexOf('<div class="view" id="v-sounds">'), html.indexOf("<!-- JOURNAL (all entries) -->"));
+  const S = new Function("lsGet", sliceTo(html, "  var SND_SR=22050", "  /* ---- making the sound ---- */") + "\n; return {SND,SND_FILEV};")(() => null);
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, "www/sounds/manifest.json"), "utf8"));
+  const rec = S.SND.filter((x) => x.file);
+  const swiftRaw = fs.readFileSync(path.join(ROOT, "native/permission-sounds/ios/Sources/PermissionSoundsPlugin/PermissionSoundsPlugin.swift"), "utf8");
+  const swift = swiftRaw.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  const lic = fs.readFileSync(path.join(ROOT, "SOUND-LICENSES.md"), "utf8");
+
+  ok("twenty-two sounds in five groups, in order: Rain, Water, Nature, Cozy, Noise",
+     S.SND.length === 22 && [...new Set(S.SND.map((x) => x.grp))].join(",") === "Rain,Water,Nature,Cozy,Noise" &&
+     S.SND.every((x, i) => i === 0 || S.SND[i - 1].grp === x.grp || !S.SND.slice(0, i).some((y) => y.grp === x.grp)));
+  ok("the popular ones are there: rain, thunderstorm, ocean, stream, forest, wind, campfire, fan, and the three noises",
+     ["rain", "storm", "ocean", "stream", "forest", "wind", "campfire", "fan", "brown", "pink", "white"].every((id) => S.SND.some((x) => x.id === id)));
+  ok("rain stays the first sound, so a saved pick and the default still mean the same thing", S.SND[0].id === "rain" && S.SND[0].file === "sounds/rain.m4a");
+  ok("every id is unique and every recording has its own icon and words",
+     new Set(S.SND.map((x) => x.id)).size === S.SND.length && S.SND.every((x) => x.ic.length > 20 && x.nm.length > 2 && x.dsc.length > 8 && x.dsc.length < 48 && /\.$/.test(x.dsc)));
+  ok("nineteen recordings, each matching the manifest the build wrote (same file, same frame count)",
+     rec.length === 19 && Object.keys(man).length === 19 && rec.every((x) => man[x.id] && man[x.id].file === x.file && man[x.id].frames === x.frames));
+  ok("each recording is a whole number of AAC frames, at least ten seconds, and is really there",
+     rec.every((x) => x.frames % 1024 === 0 && x.frames >= 10 * 44100 && fs.statSync(path.join(ROOT, "www", x.file)).size === man[x.id].bytes));
+  ok("the recordings together stay under 30 MB", Object.values(man).reduce((a, v) => a + v.bytes, 0) < 30e6);
+
+  /* ---- playing a recording ---- */
+  ok("on the phone a recording is asked for by its file and frame count, under its own loop version",
+     /def\.file \? \{id:id, v:SND_FILEV, endsAt:r\.endsAt, src:def\.file, frames:def\.frames\}/.test(sndCode) && /^r\d+$/.test(S.SND_FILEV));
+  ok("a recording is never made on the page and handed over", /if\(\(res && res\.ok\) \|\| sndRun!==r \|\| def\.file\) return res;/.test(sndCode) &&
+     /function sndLoad\(id\)\{\s*if\(sndDef\(id\)\.file\) return "";/.test(sndCode));
+  ok("in a browser a recording loops one element and fades over its last twenty seconds",
+     /var def=sndDef\(id\); if\(def\.file\) return sndFileStart\(def, endsAt\);/.test(sndCode) &&
+     /var el=sndSet\(0, def\.file\); el\.loop=true;/.test(sndCode) && /Math\.min\(1, left\/20\)/.test(sndCode) && /if\(r\.file\)\{ sndFileTick\(r\); return; \}/.test(sndCode));
+  ok("the list has a heading for each group", /if\(sd\.grp!==grp\)\{ grp=sd\.grp; var h=document\.createElement\("div"\); h\.className="s-grp";/.test(sndCode));
+
+  /* ---- the native decode ---- */
+  ok("the phone decodes a recording once, off the main thread, and loops the WAV it wrote",
+     /DispatchQueue\.global\(qos: \.userInitiated\)\.async \{[\s\S]{0,200}?try self\.decodeLoop\(bundled, frames: frames, id: id, to: url\)/.test(swift) &&
+     /if FileManager\.default\.fileExists\(atPath: url\.path\) \{ self\.play\(call, id, url, ends\); return \}/.test(swift));
+  ok("it reads with AVAssetReader (which honours the file's edit list) as 44.1 kHz 16-bit stereo",
+     /AVAssetReader\(asset: asset\)/.test(swift) && /AVSampleRateKey: 44100/.test(swift) && /AVNumberOfChannelsKey: 2/.test(swift) && /AVLinearPCMBitDepthKey: 16/.test(swift));
+  ok("it drops encoder priming at the front, never more than 2,112 frames, and keeps exactly the frames asked for",
+     /let cap = min\(2112, total\)/.test(swift) && /if lead < 256 \{ lead = 0 \}/.test(swift) && /let keep = frames > 0 \? min\(frames, total - lead\) : total - lead/.test(swift));
+  ok("it only reads its own bundled sounds: sounds/<letters, digits, dashes>.m4a inside the app",
+     /guard src\.hasPrefix\("sounds\/"\), src\.hasSuffix\("\.m4a"\)/.test(swift) && /abcdefghijklmnopqrstuvwxyz0123456789-/.test(swift) &&
+     /Bundle\.main\.url\(forResource: "public", withExtension: nil\)/.test(swift));
+  ok("a Stop or a newer start while it decodes wins", /if seq != self\.startSeq \{ call\.resolve\(\["ok": false, "reason": "superseded"\]\); return \}/.test(swift) &&
+     /self\.startSeq \+= 1; self\.halt\(\)/.test(swift));
+  ok("an older loop of the same sound is cleared away when a new one is written",
+     /for f in old where f\.lastPathComponent\.hasPrefix\(id \+ "-"\) && f\.lastPathComponent != dst\.lastPathComponent/.test(swift));
+  ok("the build refuses to ship without every recording in the app bundle",
+     /ls ios\/App\/App\/public\/sounds\/\*\.m4a/.test(cm) && /recordings are in ios\/App\/App\/public\/sounds/.test(cm));
+
+  /* ---- licences ---- */
+  ok("the CC BY 4.0 credits are on the Sounds screen", /alex36917/.test(sndView) && /Luftrum/.test(sndView) && /CC BY 4\.0/.test(sndView));
+  ok("SOUND-LICENSES.md names a source for every recording, and the fetch is pinned",
+     rec.every((x) => new RegExp("\\| " + x.nm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(lic) || lic.includes(x.nm)) &&
+     /89a0c289efc2fb3a6c0f302166011fb90798211e/.test(fs.readFileSync(path.join(ROOT, "scripts/fetch-sounds.sh"), "utf8")));
+  ok("the notes for 1.13.0 exist", fs.existsSync(path.join(ROOT, "release-notes/1.13.0.txt")) && fs.existsSync(path.join(ROOT, "store/review-notes-1.13.0.txt")));
 }
 
 /* ============================================================ */

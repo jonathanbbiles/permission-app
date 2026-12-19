@@ -338,6 +338,18 @@ for (const d of DEVICES) {
   await sleep(900);
   written.push(await shoot(page, dir, "05-entry-voice"));
 
+  // 6 — Sounds (1.13.0): real recordings, as tiles, Thunderstorm chosen.
+  await page.evaluate(() => window.Permission.showApp());
+  await sleep(600);
+  await page.locator("#cardSounds").scrollIntoViewIfNeeded();
+  await page.click("#cardSounds");
+  await sleep(700);
+  await page.click('#sList .s-opt[data-snd="storm"]');
+  await sleep(400);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(200);
+  written.push(await shoot(page, dir, "06-sounds"));
+
   // ---- verify, don't assume ----
   const metrics = await page.evaluate(() => {
     window.Permission.showApp();
