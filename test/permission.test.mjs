@@ -1291,8 +1291,11 @@ section("41) v1.13.0 — Sounds are real recordings, many more of them, in group
 
   /* ---- the native decode ---- */
   ok("the phone decodes a recording once, off the main thread, and loops the WAV it wrote",
-     /DispatchQueue\.global\(qos: \.userInitiated\)\.async \{[\s\S]{0,200}?try self\.decodeLoop\(bundled, frames: frames, id: id, to: url\)/.test(swift) &&
+     /DispatchQueue\.global\(qos: \.userInitiated\)\.async \{[\s\S]{0,400}?try self\.decodeLoop\(bundled, frames: frames, id: id, to: url\)/.test(swift) &&
      /if FileManager\.default\.fileExists\(atPath: url\.path\) \{ self\.play\(call, id, url, ends\); return \}/.test(swift));
+  ok("the decode's result reaches the main queue as a constant (a captured var in a @Sendable closure does not compile: 1.13.0's first build)",
+     /let failure: String\n\s*do \{ try self\.decodeLoop\([^)]*\); failure = "" \} catch \{ failure = error\.localizedDescription \}/.test(swift) &&
+     !/var failure/.test(swift));
   ok("it reads with AVAssetReader (which honours the file's edit list) as 44.1 kHz 16-bit stereo",
      /AVAssetReader\(asset: asset\)/.test(swift) && /AVSampleRateKey: 44100/.test(swift) && /AVNumberOfChannelsKey: 2/.test(swift) && /AVLinearPCMBitDepthKey: 16/.test(swift));
   ok("it drops encoder priming at the front, never more than 2,112 frames, and keeps exactly the frames asked for",

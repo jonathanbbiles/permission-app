@@ -144,8 +144,10 @@ public class PermissionSoundsPlugin: CAPPlugin, CAPBridgedPlugin {
             guard let bundled = self.bundledURL(src) else { call.resolve(["ok": false, "reason": "bad-src"]); return }
             // First play of a recording: decode it once, off the main thread.
             DispatchQueue.global(qos: .userInitiated).async {
-                var failure = ""
-                do { try self.decodeLoop(bundled, frames: frames, id: id, to: url) } catch { failure = error.localizedDescription }
+                // a `let`: DispatchQueue's closures are @Sendable, and a captured
+                // `var` read on the main queue is a compile error there
+                let failure: String
+                do { try self.decodeLoop(bundled, frames: frames, id: id, to: url); failure = "" } catch { failure = error.localizedDescription }
                 DispatchQueue.main.async {
                     if seq != self.startSeq { call.resolve(["ok": false, "reason": "superseded"]); return }
                     if !failure.isEmpty { call.resolve(["ok": false, "reason": "decode-failed", "detail": failure]); return }
