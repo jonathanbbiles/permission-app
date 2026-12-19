@@ -21,7 +21,7 @@
      - from 600pt wide the content uses the width (no phone column), and in
        landscape from 760pt the Home screen really is two columns;
      - 1.12.0: Write, Record, Morning's Affirm and Write steps (typed and by
-       hand) and Sounds FILL the screen — the last control ends within 48pt
+       hand) FILL the screen (Sounds: Play always on screen) — the last control ends within 48pt
        of the bottom edge, the box that grew never pushes the page into
        scrolling, and from 600pt wide the view uses all the room it has.
 
@@ -222,7 +222,12 @@ for (const [w, h] of SIZES) {
   if (sc.l < -0.5 || sc.r > sc.iw + 0.5 || sc.h < 44) fail(`${tag} home: the Sounds card is off screen or too small (${JSON.stringify(sc)})`);
   await page.locator("#cardSounds").scrollIntoViewIfNeeded(); await page.click("#cardSounds"); await sleep(450);
   await checkScreen(page, tag, "10-sounds", "#sPlay");
-  await checkFill(page, tag, "sounds", ".s-note", "#sList");
+  /* 1.13.0: 22 sounds scroll; what matters is that Play is always on screen. */
+  {
+    const r = await page.evaluate(() => { const b = document.getElementById("sPlay").getBoundingClientRect(); return { top: b.top, bottom: b.bottom, vh: innerHeight }; });
+    if (r.bottom > r.vh + 1 || r.top < 0) fail(`${tag} sounds: Play is off the screen (${Math.round(r.top)}-${Math.round(r.bottom)} of ${r.vh})`);
+    console.log(`${"".padEnd(10)} ${"sounds".padEnd(18)} Play sits ${Math.round(r.vh - r.bottom)}pt above the bottom`);
+  }
   await page.click("#sPlay"); await sleep(300);
   await checkScreen(page, tag, "10b-sounds-playing", "#sNow");
   if ((await page.locator("#sPlay").innerText()) !== "Stop") fail(`${tag} sounds: Play did not start a sound`);

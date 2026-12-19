@@ -1,0 +1,116 @@
+{
+ "cafe": {
+  "bytes": 2131558,
+  "file": "sounds/cafe.m4a",
+  "frames": 6614016,
+  "seconds": 149.98
+ },
+ "campfire": {
+  "bytes": 1678959,
+  "file": "sounds/campfire.m4a",
+  "frames": 5133312,
+  "seconds": 116.4
+ },
+ "fan": {
+  "bytes": 156880,
+  "file": "sounds/fan.m4a",
+  "frames": 484352,
+  "seconds": 10.98
+ },
+ "forest": {
+  "bytes": 1726268,
+  "file": "sounds/forest.m4a",
+  "frames": 5326848,
+  "seconds": 120.79
+ },
+ "jungle": {
+  "bytes": 2131649,
+  "file": "sounds/jungle.m4a",
+  "frames": 6614016,
+  "seconds": 149.98
+ },
+ "lightrain": {
+  "bytes": 2014770,
+  "file": "sounds/lightrain.m4a",
+  "frames": 6173696,
+  "seconds": 139.99
+ },
+ "night": {
+  "bytes": 572563,
+  "file": "sounds/night.m4a",
+  "frames": 1777664,
+  "seconds": 40.31
+ },
+ "ocean": {
+  "bytes": 1551311,
+  "file": "sounds/ocean.m4a",
+  "frames": 4763648,
+  "seconds": 108.02
+ },
+ "purr": {
+  "bytes": 427944,
+  "file": "sounds/purr.m4a",
+  "frames": 1329152,
+  "seconds": 30.14
+ },
+ "rain": {
+  "bytes": 1673098,
+  "file": "sounds/rain.m4a",
+  "frames": 5096448,
+  "seconds": 115.57
+ },
+ "river": {
+  "bytes": 1607232,
+  "file": "sounds/river.m4a",
+  "frames": 4604928,
+  "seconds": 104.42
+ },
+ "storm": {
+  "bytes": 2154546,
+  "file": "sounds/storm.m4a",
+  "frames": 6614016,
+  "seconds": 149.98
+ },
+ "stream": {
+  "bytes": 1986526,
+  "file": "sounds/stream.m4a",
+  "frames": 6020096,
+  "seconds": 136.51
+ },
+ "tent": {
+  "bytes": 1055642,
+  "file": "sounds/tent.m4a",
+  "frames": 3244032,
+  "seconds": 73.56
+ },
+ "train": {
+  "bytes": 821070,
+  "file": "sounds/train.m4a",
+  "frames": 2535424,
+  "seconds": 57.49
+ },
+ "trees": {
+  "bytes": 675952,
+  "file": "sounds/trees.m4a",
+  "frames": 2097152,
+  "seconds": 47.55
+ },
+ "waterfall": {
+  "bytes": 249832,
+  "file": "sounds/waterfall.m4a",
+  "frames": 774144,
+  "seconds": 17.55
+ },
+ "wind": {
+  "bytes": 901195,
+  "file": "sounds/wind.m4a",
+  "frames": 2796544,
+  "seconds": 63.41
+ },
+ "window": {
+  "bytes": 357817,
+  "file": "sounds/window.m4a",
+  "frames": 1106944,
+  "seconds": 25.1
+ }
+}

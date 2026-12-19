@@ -1,0 +1,9 @@
+What is new in 1.13.0
+
+Sounds (added in 1.11.0) now play real field recordings instead of synthesised rain and ocean, and there are more of them: 19 recordings in four groups (Rain, Water, Nature, Cozy) plus brown, pink and white noise. To see it: unlock the app, tap "Sounds", choose any sound, tap "Play", lock the phone. It plays until the chosen time runs out, then fades and stops.
+
+The recordings are bundled inside the app (no downloading or streaming). They come from two open-source sleep-sound projects and are licensed CC0, public domain, Pixabay Content License or CC BY 4.0; the CC BY authors are credited at the bottom of the Sounds screen.
+
+Background audio (UIBackgroundModes: audio) is unchanged in purpose: it is used only while a sound the user started on that screen is playing, until the time the user chose. The app plays nothing in the background otherwise and never records in the background. Starting a voice or video recording stops a sound first.
+
+Unchanged: no account, no sign-in, no network connections; everything stays on the device. The passcode is created by the user on first launch.
