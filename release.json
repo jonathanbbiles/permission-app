@@ -1,1 +1,1 @@
-{"version": "1.12.0", "build": "202612022135", "submit": true, "iaps": [], "screenshots": false, "reviewNotes": "store/review-notes-1.12.0.txt", "releaseType": "AFTER_APPROVAL"}
+{"version": "1.13.0", "build": "202612190721", "submit": true, "iaps": [], "screenshots": true, "reviewNotes": "store/review-notes-1.13.0.txt", "copy": "store/listing-1.13.0.json", "releaseType": "AFTER_APPROVAL"}
