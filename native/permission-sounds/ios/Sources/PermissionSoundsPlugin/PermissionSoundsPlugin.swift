@@ -33,7 +33,7 @@ import UIKit
      no lock-screen card. Stop is in the app.
 
  Recorded sounds (1.13.0). Most sounds are now real field recordings that
- ship inside the app as AAC (www/sounds/*.m4a, built by
+ ship inside the app as AAC (the .m4a files in www/sounds, built by
  scripts/build-sounds.py). The first time one is played, `start` gets its
  `src` and `frames`, decodes the bundled file once (AVAssetReader, which
  honours the file's edit list) to a 16-bit WAV in the caches folder, trims
