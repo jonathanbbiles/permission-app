@@ -1,0 +1,14 @@
+# Runs the Sounds plugin's Swift type-check on a Mac and keeps the compiler's
+# words in the log, which a cloud session can read (Codemagic's cannot be).
+name: swift-typecheck
+on:
+  push:
+    branches: [ 'claude/swift-typecheck-*' ]
+  workflow_dispatch:
+jobs:
+  typecheck:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version; xcrun swiftc --version
+      - run: bash native/permission-sounds/typecheck/run.sh

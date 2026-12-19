@@ -1296,6 +1296,13 @@ section("41) v1.13.0 — Sounds are real recordings, many more of them, in group
   ok("the decode's result reaches the main queue as a constant (a captured var in a @Sendable closure does not compile: 1.13.0's first build)",
      /let failure: String\n\s*do \{ try self\.decodeLoop\([^)]*\); failure = "" \} catch \{ failure = error\.localizedDescription \}/.test(swift) &&
      !/var failure/.test(swift));
+  ok("no '/*' inside a Swift comment (Swift block comments nest, so 'sounds/*.m4a' in the doc comment left it unterminated: 1.13.0's first two builds)",
+     (() => { const body = swiftRaw.replace(/"(?:[^"\\\n]|\\.)*"/g, '""'); let depth = 0, bad = false;
+       for (let i = 0; i < body.length - 1; i++) {
+         if (depth === 0 && body[i] === '/' && body[i+1] === '/') { while (i < body.length && body[i] !== '\n') i++; continue; }
+         if (body[i] === '/' && body[i+1] === '*') { if (depth > 0) bad = true; depth++; i++; continue; }
+         if (depth > 0 && body[i] === '*' && body[i+1] === '/') { depth--; i++; } }
+       return depth === 0 && !bad; })());
   ok("it reads with AVAssetReader (which honours the file's edit list) as 44.1 kHz 16-bit stereo",
      /AVAssetReader\(asset: asset\)/.test(swift) && /AVSampleRateKey: 44100/.test(swift) && /AVNumberOfChannelsKey: 2/.test(swift) && /AVLinearPCMBitDepthKey: 16/.test(swift));
   ok("it drops encoder priming at the front, never more than 2,112 frames, and keeps exactly the frames asked for",
